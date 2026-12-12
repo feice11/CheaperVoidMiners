@@ -3,9 +3,8 @@
 
 dependencies {
     api("com.github.GTNewHorizons:GTNHLib:0.11.58:dev")
-    // 对齐整合包实际版本（2.9.1：gregtech-5.09.54.275.jar；2.9.0 为 265）。
     // MTEVoidWoodenBase.getInventoryStackLimit 显式声明修复跨发布环境均有效，见该类 javadoc。
-    api("com.github.GTNewHorizons:GT5-Unofficial:5.09.54.275:dev")
+    api("com.github.GTNewHorizons:GT5-Unofficial:5.09.54.277:dev")
 
     // 开发运行时使用整合包版本，发布仍随 GT5u POM 固定版本。
     // build.gradle.kts 排除了 Java 17 的 antlr4 工具，需显式补回 NEI 使用的 antlr4-runtime。

@@ -272,7 +272,7 @@ public abstract class MTEVoidWoodenBase extends MTEBasicMachine {
             .build();
     }
 
-    // 5.09.54.x（钉定 275）契约：CommonMetaTileEntity.buildUI(PosGuiData, PanelSyncManager, UISettings) 在 useMui2 为 true
+    // 5.09.54.x 契约：CommonMetaTileEntity.buildUI(PosGuiData, PanelSyncManager, UISettings) 在 useMui2 为 true
     // 时由 MetaTileEntityGuiHandler 调用（服务器与客户端两侧），签名与本覆写一致。
     @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager syncManager, UISettings uiSettings) {

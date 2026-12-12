@@ -1,13 +1,13 @@
 # Cheaper Void Miners for GTNH
 
-A Cheaper Void Miners fork for GTNH 2.9.0/2.9.1, with early-game void mining, five tiers of fluid drillers, three Void Miner EX tiers, two non-electric wooden machines and a Surface Planetary Gas Siphon.
+A Cheaper Void Miners fork for GTNH 2.9.0/2.9.1, with early-game void mining, five tiers of fluid drillers, three Void Miner EX tiers, two non-electric wooden machines and a Surface Planetary Gas Siphon. The GregTech development dependency matches the version bundled with GTNH 2.9.2 (5.09.54.277).
 ## 项目说明
 
 本项目主要由 AI 生成代码开发，兼容性和使用体验可能不够完善。欢迎提交 Issue 或 PR。
 
 ## 项目定位
 
-面向 GTNH 2.9.0/2.9.1（MC 1.7.10，开发运行时对齐 2.9.1）的 kuolemax/CheaperVoidMiners 降档加强分支。早期即可虚空采矿，矿石和流体产量随机器升级提高。
+面向 GTNH 2.9.0/2.9.1（MC 1.7.10）的 kuolemax/CheaperVoidMiners 降档加强分支。GregTech 开发依赖与 GTNH 2.9.2 所用版本（5.09.54.277）对齐。早期即可虚空采矿，矿石和流体产量随机器升级提高。
 
 ## 机器清单（11 台）
 
