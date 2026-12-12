@@ -13,22 +13,19 @@ import static gregtech.api.util.GTStructureUtility.ofCoil;
 import static gregtech.api.util.GTStructureUtility.ofFrame;
 import static gtnhintergalactic.recipe.GasSiphonRecipes.calculateEUt;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
-import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignmentLimits;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
@@ -36,6 +33,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.jdz.vmd.api.recipe.VmdRecipeMaps;
+import com.jdz.vmd.mixin.mixins.DrillProductionRecordInvoker;
 
 import bartworks.system.material.WerkstoffLoader;
 import gregtech.api.GregTechAPI;
@@ -58,11 +56,12 @@ import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.common.misc.GTStructureChannels;
+import gregtech.common.tileentities.machines.multi.drone.MTEHatchDroneDownLink;
 import gtnhintergalactic.client.IGTextures;
 
 /**
  * 地表行星气体钻机（Surface Planetary Gas Siphon）：GT5u 原版 Planetary Gas Siphon
- * （{@code gtnhintergalactic.tile.multi.MTEPlanetaryGasSiphon}）的"地表"加强版。
+ * （{@code MTEPlanetaryGasSiphon}）的"地表"加强版。
  * <p>
  * 与原版的差异（本机设计目标）：
  * <ul>
@@ -73,10 +72,10 @@ import gtnhintergalactic.client.IGTextures;
  * <li>不做维度方块选择：原版按"所在轨道对应的行星 + Depth（1..4）"二维选择气体；本机把原版
  * 全部可抽气体汇总为一张全局表（{@link PlanetaryGasTableHelper}，按行星 Tier 升序拉平编号），
  * 编程电路 1..N 选第 N 项（钻机同款语义：未插电路、配置 0 或超范围 → 失败提示）。</li>
- * <li>产量电压公式：产量 = 本机每周期基础产量 × 16^max(0, 机器电压档 − 该气体行星 Tier)；
+ * <li>产量电压公式：产量 = 本机每周期基础产量 × 4^max(0, 机器电压档 − 该气体行星 Tier)；
  * 机器电压档低于行星 Tier 的气体不可选（失败提示）。EU/t 仍按原版公式（Depth × 4^(行星Tier+2)）
- * 与原版无损超频规则运行，<b>不随 16^ 产量加成放大</b>。</li>
- * <li>钻头加成：与虚空流体钻机同款阶级制（铁×4/钢×16/钛×64/硅岩×256/无尽×1024，取最高阶级），
+ * 与原版无损超频规则运行，<b>不随 4^ 产量加成放大</b>。</li>
+ * <li>钻头加成：与虚空流体钻机同款阶级制（铁×2/钢×4/钛×8/硅岩×16/无尽×32，取最高阶级），
  * 每周期启动成功 1% 概率消耗 1 个钻头（钻机为 0.1%，独立常量；判定/扣减共用
  * {@link DrillSelection}）。</li>
  * </ul>
@@ -123,10 +122,8 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     private HeatingCoilLevel coilLevel;
     private int casingAmount;
 
-    /** 只有正常完成的周期才把在制气体移入待排；GT 停机只取消这一部分。 */
-    private SiphonGasOutput inFlightGas;
-    /** 正常周期只产生一种气体；队列也能一次接管旧存档里的输出数组。 */
-    private final Deque<SiphonGasOutput> pendingGas = new ArrayDeque<>();
+    /** 继续读写旧版在制气体及待排队列的 NBT 键。 */
+    private final PendingDrillOutputs outputs = new PendingDrillOutputs(IN_FLIGHT_GAS_KEY, PENDING_GAS_KEY);
 
     /**
      * 结构定义与原版 1:1（逐字符复刻）：13×23×13，'B' = TungstenSteel 框架，'D' = Rebolted
@@ -288,87 +285,84 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     @Override
     public void saveNBTData(NBTTagCompound tag) {
         super.saveNBTData(tag);
-        if (inFlightGas != null) tag.setTag(IN_FLIGHT_GAS_KEY, inFlightGas.save());
-        else tag.removeTag(IN_FLIGHT_GAS_KEY);
-        final NBTTagList pending = new NBTTagList();
-        for (SiphonGasOutput output : pendingGas) {
-            pending.appendTag(output.save());
-        }
-        tag.setTag(PENDING_GAS_KEY, pending);
+        outputs.save(tag);
     }
 
     @Override
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
-        inFlightGas = tag.hasKey(IN_FLIGHT_GAS_KEY, Constants.NBT.TAG_COMPOUND)
-            ? SiphonGasOutput.load(tag.getCompoundTag(IN_FLIGHT_GAS_KEY))
-            : null;
-        pendingGas.clear();
-        final NBTTagList pending = tag.getTagList(PENDING_GAS_KEY, Constants.NBT.TAG_COMPOUND);
-        for (int i = 0; i < pending.tagCount(); i++) {
-            final SiphonGasOutput output = SiphonGasOutput.load(pending.getCompoundTagAt(i));
-            if (output != null) pendingGas.addLast(output);
-        }
+        // 两层父类从同一个键分别读 int 和 long。禁用 GT 的 int 记能路径，完工时只按 lEUt 记一次。
+        mEUt = 0;
+        outputs.load(tag);
+        // 同时保存了两种表示时，以完整的 long 产量为准，避免 GT 抢先统计并交付旧数组。
+        if (outputs.hasInFlight()) mOutputFluids = null;
     }
 
     @Override
     public void stopMachine(@NotNull ShutDownReason reason) {
-        inFlightGas = null;
+        outputs.cancel();
         super.stopMachine(reason);
         markDirty();
     }
 
     @Override
     protected void runMachine(IGregTechTileEntity tile, long tick) {
-        // 先让基类跑机（结构校验在 onPostTick 先行阶段完成），再重试排水：控制器禁用时排水照常；
-        // pending 非空期间配方检查以 FLUID_OUTPUT_FULL 失败，排空后下一 tick 才启动新配方。
         super.runMachine(tile, tick);
-        if (!pendingGas.isEmpty()) {
-            drainPendingGas();
-            if (pendingGas.isEmpty()) scheduleRecipeCheckImmediate();
+        // 禁用新配方时也重试。完工钩子若已排过，本 tick 不再获得第二份预算。
+        if (!outputs.isEmpty() && outputs.drain(tick, getOutputHatches())) {
+            markDirty();
+            if (outputs.isEmpty()) scheduleRecipeCheckImmediate();
         }
     }
 
+    /** 接管旧存档仍在 GT 输出数组中的在制产物，避免升级后丢失或重复交付。 */
     @Override
     protected boolean addFluidOutputs(@NotNull FluidStack[] oldOutputs) {
-        // GT calls this at completion, before clearing mOutputFluids and calling outputAfterRecipe.
-        for (FluidStack output : oldOutputs) {
-            if (output != null && output.amount > 0) {
-                enqueueCompletedGas(new SiphonGasOutput(output, output.amount));
-            }
-        }
-        return pendingGas.isEmpty();
+        outputs.complete(oldOutputs, protectsExcessFluid());
+        recordProduction(null);
+        return outputs.isEmpty();
     }
 
     @Override
     protected void outputAfterRecipe() {
-        if (inFlightGas != null) {
-            enqueueCompletedGas(inFlightGas);
-            inFlightGas = null;
+        DrillFluidOutput completed = outputs.finish(protectsExcessFluid());
+        if (completed != null) recordProduction(completed);
+        // GT 随即检查下一轮配方；仓可接收时不额外插入空闲 tick。
+        if (!outputs.isEmpty()) {
+            outputs.drain(getBaseMetaTileEntity().getTimer(), getOutputHatches());
+            markDirty();
         }
-        // Try once at completion, so an available output does not add an idle tick to every cycle.
-        if (!pendingGas.isEmpty()) drainPendingGas();
     }
 
-    private void enqueueCompletedGas(SiphonGasOutput output) {
-        output.finish(protectsExcessFluid());
-        pendingGas.addLast(output);
-    }
-
-    private void drainPendingGas() {
-        final SiphonGasOutput output = pendingGas.getFirst();
-        final boolean delivered = output.drainOneSlice(getOutputHatches());
-        if (output.remaining() == 0) {
-            pendingGas.removeFirst();
-        } else if (!delivered) {
+    /** GT 已统计旧存档的原生流体数组；仅补记自管在制气体和两种存档共用的 long 周期能耗。 */
+    private void recordProduction(@Nullable DrillFluidOutput completed) {
+        if (mMaintenanceHatches.isEmpty() || !(mMaintenanceHatches.get(0) instanceof MTEHatchDroneDownLink link)) {
             return;
         }
-        markDirty();
+        var centre = link.getCentre();
+        if (centre == null) return;
+        var recorder = centre.productionDataRecorder;
+        if (!recorder.isActive()) return;
+        long energy = DrillProduction.gasCycleEnergy(lEUt, mMaxProgresstime);
+        if (completed == null) {
+            recorder.addEnergy(energy);
+            return;
+        }
+        DrillProduction.recordGasCycle(
+            (DrillProductionRecordInvoker) recorder,
+            energy,
+            completed.productionKey(),
+            completed.remaining());
+    }
+
+    @Override
+    protected @NotNull DrillOutputGui getGui() {
+        return new DrillOutputGui(this, outputs::remaining);
     }
 
     @Override
     public @NotNull CheckRecipeResult checkProcessing() {
-        if (!pendingGas.isEmpty()) {
+        if (!outputs.isEmpty()) {
             resetMachine();
             return CheckRecipeResultRegistry.FLUID_OUTPUT_FULL;
         }
@@ -380,7 +374,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
             return SimpleCheckRecipeResult.ofFailure("vmd_siphon_no_gas_data");
         }
 
-        final List<ItemStack> storedInputs = getStoredInputs();
+        final List<ItemStack> storedInputs = IntegratedCircuitInputs.busInputs(getStoredInputs(), getControllerSlot());
 
         // 编程电路（配置 1..N）选择全局气体表第 N 项（钻机同款语义）：未插入、配置 0 或超出范围一律不启动。
         final int circuitConfig = IntegratedCircuitInputs.readFirstConfig(storedInputs);
@@ -425,13 +419,13 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         final DrillSelection drill = DrillSelection.findDrill(storedInputs);
 
         // 只检查真实仓能否接收一点气体，未接收的完工量由控制器暂存，普通小仓也能工作。
-        if (protectsExcessFluid() && !SiphonGasOutput.hasSpace(gas.fluid, getOutputHatches())) {
+        if (protectsExcessFluid() && !DrillFluidOutput.hasSpace(gas.fluid, getOutputHatches())) {
             resetMachine();
             return CheckRecipeResultRegistry.FLUID_OUTPUT_FULL;
         }
         final long baseOutputAmount = calculateBaseOutputAmount(gas.fluid.amount);
 
-        // EUt = 原版公式 Depth × 4^(行星Tier+2)（不随 16^ 电压加成放大），无损超频规则与原版一致：
+        // EUt = 原版公式 Depth × 4^(行星Tier+2)（不随 4^ 电压加成放大），无损超频规则与原版一致：
         // oc = floor(log4(输入电压 / EUt))，oc ≥ 1 时产量 ×2^oc、EUt ×4^oc。
         final int recipeEUt = calculateEUt(gas.depth, gas.planetTier);
         final int ocLevel = MathHelper.floor_double(Math.log10((double) maxInputVoltage / recipeEUt) / LOG4);
@@ -440,23 +434,25 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
             return CheckRecipeResultRegistry.insufficientPower(recipeEUt);
         }
 
-        // 产量 = 折算后的基础产量 × 16^max(0, 机器档 − 行星Tier) × 钻头项 4^(阶级+1) × 超频产量项 2^oc。
-        // 各倍率均为 2 的幂，按位移位数累加（16^x = 1<<4x、4^x = 1<<2x）并经饱和位移防 long 回绕。
-        int amountBits = 4 * Math.max(0, machineTier - gas.planetTier);
-        if (drill != null) amountBits += 2 * (drill.rung + 1);
-        if (ocLevel > 0) amountBits += ocLevel;
-        final long outputAmount = saturatingShift(baseOutputAmount, amountBits);
-
         final int processTime = calculateProcessTimeTicks(getCoilTier());
         final int batchMultiplier = isBatchModeEnabled() ? Math.max(1, getMaxBatchSize() / processTime) : 1;
-        inFlightGas = new SiphonGasOutput(gas.fluid, saturatingMultiply(outputAmount, batchMultiplier));
+        final long amount = DrillProduction.gasAmount(
+            baseOutputAmount,
+            machineTier - gas.planetTier,
+            drill == null ? -1 : drill.rung,
+            ocLevel,
+            batchMultiplier);
+        // GT 在 outputAfterRecipe 前自动统计；本周期能耗和产量均只走 long 路径。
+        mEUt = 0;
+        mOutputFluids = null;
+        outputs.start(gas.fluid, amount);
 
         if (ocLevel == 0) {
             lEUt = -recipeEUt;
         } else {
             // EUt ×4^oc（原版 1:1：oc-- 后 lEUt = -recipeEUt × (4 << 2×(oc-1)) = -recipeEUt × 4^oc）：
             // 位移位数 = 2×oc，饱和防回绕（原版 int 乘法在极端电压下会溢出为负）。
-            lEUt = -saturatingShift(recipeEUt, 2 * ocLevel);
+            lEUt = -DrillProduction.saturatingShift(recipeEUt, 2 * ocLevel);
         }
         mEfficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
         mEfficiencyIncrease = 10000;
@@ -495,29 +491,11 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
      * 可用配方表非空的机器注册 catalyst——缺省则本机不会出现在 {@code surfaceGasSiphonRecipes} 页签的
      * catalyst 列表，NEI 用法页（点本机控制器）无对应条目，且该页签的 HandlerInfo 显示栈
      * （{@code NEIGTConfig#createHandlerInfoBuilderTemplate}）同样取自 catalyst、落为 null，页签整体缺失。
-     * 本机配方选择完全由 {@link #checkProcessing()} 自定义逻辑完成、不查该表，故该关联仅服务 NEI 展示，
-     * 与虚空流体钻机、木制虚空采矿机的形态一致。
+     * 本机配方选择完全由 {@link #checkProcessing()} 自定义逻辑完成、不查该表，该表同时供普通输入总线过滤。
      */
     @Override
     public RecipeMap<?> getRecipeMap() {
         return VmdRecipeMaps.surfaceGasSiphonRecipes;
-    }
-
-    /**
-     * 饱和左移：base × 2^bits。结果超出 long 范围时按 {@code Long.MAX_VALUE} 饱和，防回绕为负。
-     * bits ≥ 64 时 Java 位移位数按 64 取模，必须先于位移显式判饱和。
-     */
-    private static long saturatingShift(long base, int bits) {
-        if (base <= 0) return 0;
-        if (bits >= Long.SIZE || base > (Long.MAX_VALUE >> bits)) return Long.MAX_VALUE;
-        return base << bits;
-    }
-
-    /** 饱和乘法：任一因子非正得 0，结果超出 long 范围时按 {@code Long.MAX_VALUE} 饱和。 */
-    private static long saturatingMultiply(long a, long b) {
-        if (a <= 0 || b <= 0) return 0;
-        if (a > Long.MAX_VALUE / b) return Long.MAX_VALUE;
-        return a * b;
     }
 
     // ==== Heating Coil（原版 1:1） ====
@@ -537,7 +515,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
 
     /**
      * 本机每周期基础产量（mB）：按旧基准 9t 的实际产速折算至 200t，不足 1mB 的部分向下取整。
-     * 运行时与 NEI 共用此换算，先用 long 计算，再由调用方在写入 FluidStack 时按 int 上限截断。
+     * 运行时与 NEI 共用此换算，运行时按 long 分片交付，只有 NEI 单栈展示按 int 截断。
      *
      * @param legacyAmount 原配方每周期的基础产量（mB）
      * @return 未计档位、钻头、超频及批量的本机每周期产量（mB）

@@ -10,9 +10,8 @@ import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.util.GTUtility;
 
 /**
- * 普通仓与异构仓统一折算有效电压档：GT 超频语义 floor(log4(功率))——同档安培求和，每 ×4 折 +1 档、
- * 单档最多 +2，各档取最大；电压为 GT long 口径。返回值钳制于 {@link VoltageIndex#MAX}（MaxV），
- * 防私货超 MAX 电压仓落入 error tier 槽位或越界；-1 哨兵（无有效仓）不受影响。
+ * 普通仓与异构仓按实际电压合计工作安培。流体钻机以 1A 折档，EX 矿机以可持续的 2A 折档；
+ * 各电压组最多提升两档，并以 {@link VoltageIndex#MAX} 为上限。
  */
 public final class EnergyHatchTiers {
 
@@ -20,13 +19,7 @@ public final class EnergyHatchTiers {
 
     /** @return 有效电压档，超 {@link VoltageIndex#MAX} 钳制为 MAX；无有效能源仓时为 -1。 */
     public static int effectiveTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
-        final Map<Long, Long> ampsByVoltage = new HashMap<>();
-        for (MTEHatchEnergy hatch : GTUtility.validMTEList(energyHatches)) {
-            accumulate(ampsByVoltage, hatch);
-        }
-        for (MTEHatch hatch : GTUtility.validMTEList(exoticEnergyHatches)) {
-            accumulate(ampsByVoltage, hatch);
-        }
+        final Map<Long, Long> ampsByVoltage = workingAmpsByVoltage(energyHatches, exoticEnergyHatches);
         int maxTier = -1;
         for (Map.Entry<Long, Long> group : ampsByVoltage.entrySet()) {
             long amps = group.getValue();
@@ -37,10 +30,32 @@ public final class EnergyHatchTiers {
         return Math.min(maxTier, VoltageIndex.MAX);
     }
 
+    /** EX 对每个电压组单独核算可供 2A 的档位，普通仓和异构仓在同电压时合并。 */
+    static int exMinerTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
+        final Map<Long, Long> ampsByVoltage = workingAmpsByVoltage(energyHatches, exoticEnergyHatches);
+        int maxTier = -1;
+        for (Map.Entry<Long, Long> group : ampsByVoltage.entrySet()) {
+            maxTier = Math.max(maxTier, ExMinerPower.sustainableTier(group.getKey(), group.getValue()));
+        }
+        return maxTier;
+    }
+
+    private static Map<Long, Long> workingAmpsByVoltage(List<MTEHatchEnergy> energyHatches,
+        List<MTEHatch> exoticEnergyHatches) {
+        final Map<Long, Long> ampsByVoltage = new HashMap<>();
+        for (MTEHatchEnergy hatch : GTUtility.validMTEList(energyHatches)) {
+            accumulate(ampsByVoltage, hatch);
+        }
+        for (MTEHatch hatch : GTUtility.validMTEList(exoticEnergyHatches)) {
+            accumulate(ampsByVoltage, hatch);
+        }
+        return ampsByVoltage;
+    }
+
     /** 按输入电压归组累加工作安培。 */
     private static void accumulate(Map<Long, Long> ampsByVoltage, MTEHatch hatch) {
         final long voltage = hatch.getBaseMetaTileEntity()
             .getInputVoltage();
-        ampsByVoltage.merge(voltage, hatch.maxWorkingAmperesIn(), Long::sum);
+        ampsByVoltage.merge(voltage, hatch.maxWorkingAmperesIn(), GTUtility::addSafe);
     }
 }

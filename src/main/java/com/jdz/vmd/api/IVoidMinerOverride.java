@@ -1,9 +1,5 @@
 package com.jdz.vmd.api;
 
-import java.util.ArrayList;
-
-import net.minecraft.item.ItemStack;
-
 import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.Operation;
 import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.View;
 
@@ -34,12 +30,4 @@ public interface IVoidMinerOverride {
 
     /** @return EX 过滤动作被拒绝时自增的会话级计数器（不持久化）；面板据此强制重推权威快照纠正乐观勾选。 */
     int vmd$getExFilterSyncEpoch();
-
-    /**
-     * 存下开工输入快照供完工过滤读取：ME 槽在 endRecipeProcessing 后即清空。窗口从开工持续到
-     * 完工，期间不清空，由下一次成功开工覆盖。
-     *
-     * @param inputs 本批开工时输入总线的逐堆副本
-     */
-    void vmd$beginExRecipeWindow(ArrayList<ItemStack> inputs);
 }

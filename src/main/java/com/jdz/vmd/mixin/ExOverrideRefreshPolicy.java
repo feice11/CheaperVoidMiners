@@ -80,10 +80,13 @@ public final class ExOverrideRefreshPolicy {
      */
     private long nullMarkerSinceTick = -1;
 
+    /** 记录上次刷新是否因目标不可用而无法开工，包含首次建表失败和无矿表的实际维度。 */
+    private boolean waitingForTarget;
+
     /**
      * 依据当前输入与内部状态给出本次 refresh 的动作。
      *
-     * @param filterAbsent 是否尚未构建过矿表（{@code vmd$exFilter == null}）；此时必须立即解析
+     * @param filterAbsent 是否尚未完成首次维度解析；此时必须立即解析
      * @param activeMarker 最后一次成功解析并生效的 marker（{@code vmd$exMarker}），确认移除后为 null；
      *                     失败期间保持旧值
      * @param marker       本次读取到的槽位 marker（null=槽位无维度方块，""=读取异常，其余为缩写）
@@ -119,6 +122,19 @@ public final class ExOverrideRefreshPolicy {
             return Action.RESOLVE;
         }
         return Action.RESOLVE;
+    }
+
+    /** 旧表仅供显示和在途批次使用；正常移除的去抖空窗也必须等到目标确认才可开工。 */
+    public boolean blocksStart(String marker) {
+        if (marker == null) return nullMarkerSinceTick >= 0 || failedMarker != null;
+        return marker.equals(failedMarker);
+    }
+
+    /** GT 的事件模式不会轮询空闲机器。只在不可用转为可用时请求一次复查，不代替玩家开机。 */
+    public boolean shouldScheduleCheck(boolean targetReady, boolean idle, boolean allowedToWork) {
+        boolean recovered = waitingForTarget && targetReady;
+        waitingForTarget = !targetReady;
+        return recovered && idle && allowedToWork;
     }
 
     /**

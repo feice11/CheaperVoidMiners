@@ -23,7 +23,7 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
  */
 public final class DrillSelection {
 
-    /** 全阶段共享的钻头材质阶梯（列表序 = 钻头阶级 0..4）：钻头项 = 4^(阶级+1)；输入总线取阶级最高者。 */
+    /** 全阶段共享的钻头材质阶梯（列表序 = 钻头阶级 0..4）：钻头项 = 2^(阶级+1)；输入总线取阶级最高者。 */
     public static final ImmutableList<Materials> DRILL_MATERIALS = ImmutableList
         .of(Materials.Iron, Materials.Steel, Materials.Titanium, Materials.Naquadah, Materials.Infinity);
 
@@ -34,7 +34,7 @@ public final class DrillSelection {
     public final ItemStack stack;
     /** 钻头材质名（仅用于 GUI 显示，不影响选择逻辑）。 */
     public final String materialName;
-    /** 钻头阶级（{@link #DRILL_MATERIALS} 列表序 0..4），驱动钻头项 4^(阶级+1)。 */
+    /** 钻头阶级（{@link #DRILL_MATERIALS} 列表序 0..4），驱动钻头项 2^(阶级+1)。 */
     public final int rung;
 
     public DrillSelection(ItemStack stack, String materialName, int rung) {
@@ -43,13 +43,13 @@ public final class DrillSelection {
         this.rung = rung;
     }
 
-    /** 钻头项：4^(阶级+1)（铁=4、钢=16、钛=64、硅岩=256、无尽=1024），位移实现即 1L&lt;&lt;2(阶级+1)。 */
+    /** 钻头项：2^(阶级+1)（铁=2、钢=4、钛=8、硅岩=16、无尽=32），无钻头为 1。 */
     public static long bonus(int drillRung) {
-        return 1L << (2 * (drillRung + 1));
+        return DrillProduction.drillBonus(drillRung);
     }
 
     /**
-     * @return 材质对应的钻头项，GT 未提供时为 null；结果缓存——首次调用在运行期 tick，矿典注册
+     * @return 材质对应的钻头项，GT 未提供时为 null；结果缓存——首次调用在运行期总线过滤或配方检查，矿典注册
      *         早已全部完成，不存在注册前预取错值。
      */
     @Nullable
@@ -62,18 +62,28 @@ public final class DrillSelection {
         return cached;
     }
 
+    /** 普通总线自动补货和周期选钻必须认可同一组物品及元数据。 */
+    public static boolean isDrill(ItemStack input) {
+        return rungOf(input) >= 0;
+    }
+
+    private static int rungOf(ItemStack input) {
+        for (int rung = DRILL_MATERIALS.size() - 1; rung >= 0; rung--) {
+            final ItemStack drill = drillItem(DRILL_MATERIALS.get(rung));
+            if (drill != null && input.isItemEqual(drill)) return rung;
+        }
+        return -1;
+    }
+
     /** 选最高阶钻头，同阶取首个；跳过 GT 未提供的钻头材质，无匹配则返回 null。 */
     @Nullable
     public static DrillSelection findDrill(List<ItemStack> inputs) {
         DrillSelection best = null;
         for (ItemStack input : inputs) {
-            if (input == null) continue;
-            for (int rung = 0; rung < DRILL_MATERIALS.size(); rung++) {
-                final ItemStack drillStack = drillItem(DRILL_MATERIALS.get(rung));
-                if (drillStack == null) continue;
-                if (input.isItemEqual(drillStack) && (best == null || rung > best.rung)) {
-                    best = new DrillSelection(input, DRILL_MATERIALS.get(rung).mName, rung);
-                }
+            if (input == null || input.stackSize <= 0) continue;
+            final int rung = rungOf(input);
+            if (rung >= 0 && (best == null || rung > best.rung)) {
+                best = new DrillSelection(input, DRILL_MATERIALS.get(rung).mName, rung);
             }
         }
         return best;

@@ -12,6 +12,7 @@ dependencies {
     runtimeOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.8.175-GTNH:dev")
     runtimeOnlyNonPublishable("org.antlr:antlr4-runtime:4.13.2")
 
-    // 单元测试：EX 覆写刷新状态机（空窗去抖/失败节流）为纯逻辑，无 Minecraft 依赖，JUnit 4 即可。
+    // JUnit 4 覆盖矿机与钻机逻辑；涉及 GT 和 MUI2 的测试运行时还需 fastutil。
     testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly("it.unimi.dsi:fastutil:8.5.18")
 }

@@ -8,8 +8,11 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "VMDVoidMinerBaseMixin",
+    "OrdinaryVoidMinerMixin",
     "VMDVoidMinerBaseGuiMixin",
-    "VMDEXRecipeStartMixin",
+    "VMDVoidMinerTerminalMixin",
+    "VoidMinerOutputAccessor",
+    "DrillProductionRecordInvoker",
     "PanelSyncHandlerInvoker"
   ],
   "client": [],

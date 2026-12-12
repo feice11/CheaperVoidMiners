@@ -1,7 +1,9 @@
 package com.jdz.vmd.mixin.mixins;
 
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.StatCollector;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -14,28 +16,38 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IKey;
-import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.utils.BooleanConsumer;
 import com.cleanroommc.modularui.utils.Color;
+import com.cleanroommc.modularui.utils.item.ItemStackHandler;
+import com.cleanroommc.modularui.utils.serialization.IByteBufAdapter;
+import com.cleanroommc.modularui.value.sync.GenericSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncHandler;
+import com.cleanroommc.modularui.value.sync.PanelSyncHandler.IPanelBuilder;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
-import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.jdz.vmd.api.IVoidMinerOverride;
-import com.jdz.vmd.common.gui.ExVoidMinerFilterPanel;
-import com.jdz.vmd.common.tileentities.MTEVoidMinerEXBase;
+import com.jdz.vmd.mixin.GtnlEmptyFilterRefresh;
+import com.jdz.vmd.mixin.GtnlEmptyFilterRefresh.Action;
+import com.jdz.vmd.mixin.OrdinaryMinerFilter;
+import com.jdz.vmd.mixin.VoidMinerGuiOwnership;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import bwcrossmod.galacticgreg.MTEVoidMinerBase;
 import bwcrossmod.galacticgreg.VoidMinerUtility;
+import bwcrossmod.galacticgreg.VoidMinerUtility.DropMap;
+import galacticgreg.api.ModDimensionDef;
+import galacticgreg.api.enums.DimensionDef;
 import gregtech.common.gui.modularui.multiblock.MTEVoidMinerBaseGui;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import gtneioreplugin.plugin.item.ItemDimensionDisplay;
 import gtneioreplugin.util.DimensionHelper;
 
 /**
- * 在虚空矿机终端显示维度覆写，并复用 GT 的过滤弹窗入口。普通机型保留旧刷新方式，EX 同步服务端矿表。
+ * 普通虚空矿机沿用 GT 的过滤弹窗入口。内置 EX 使用自己的 GUI，避免外部换表清空勾选。
  * 独立版 vmtweak 存在时由 {@code VmdMixinPlugin} 让位，已取消的注入回调不重复处理。
  */
 @SuppressWarnings("rawtypes")
@@ -51,179 +63,166 @@ public abstract class VMDVoidMinerBaseGuiMixin extends MTEMultiBlockBaseGui<MTEV
         super(null);
     }
 
-    /** 上一次观测到的维度变化版本号，用于检测覆写是否变化。 */
+    /** GTNL 在主面板和弹窗 HEAD 都会写服务器的表和槽。只在构建期间提供独立的预览。 */
     @Unique
-    private int vmd$lastSeenVersion = -1;
-
-    /** 过滤弹窗刷新状态机：0 监视变化、1 已发关闭待客户端往返、2 已丢弃缓存待重开。 */
-    @Unique
-    private int vmd$refreshState = 0;
-
-    /** 在 GT 原生终端状态行下方追加维度覆写状态。 */
-    @Override
-    protected ListWidget<IWidget, ?> createTerminalTextWidget(PanelSyncManager syncManager, ModularPanel parent) {
-        ListWidget<IWidget, ?> list = super.createTerminalTextWidget(syncManager, parent);
-
-        MTEVoidMinerBase mb = this.multiblock;
-
-        StringSyncValue overrideTextSyncer = new StringSyncValue(
-            () -> ((IVoidMinerOverride) mb).vmd$getOverrideDisplayText());
-        syncManager.syncValue("vmd$overrideText", overrideTextSyncer);
-
-        StringSyncValue warningSyncer = new StringSyncValue(() -> ((IVoidMinerOverride) mb).vmd$getWarning());
-        syncManager.syncValue("vmd$warning", warningSyncer);
-
-        // 服务端只同步原始值：空串、带 ! 的警告键或维度缩写；由客户端按本地语言显示。
-        list.child(IKey.dynamic(() -> {
-            String raw = overrideTextSyncer.getValue();
-            if (raw == null || raw.isEmpty()) return "";
-            if (raw.startsWith("!")) {
-                return StatCollector.translateToLocal(raw.substring(1));
-            }
-            String displayName;
-            if ("EA".equals(raw)) {
-                displayName = StatCollector.translateToLocal("vmd.gui.override.end_asteroids");
-            } else {
-                String internalName = DimensionHelper.ABBR_TO_INTERNAL.getOrDefault(raw, raw);
-                displayName = DimensionHelper.getDimLocalizedName(internalName);
-                if (displayName == null || displayName.isEmpty()) {
-                    displayName = raw;
-                }
-            }
-            return StatCollector.translateToLocal("vmd.gui.override.description") + displayName;
-        })
-            .color(Color.WHITE.main)
-            .asWidget()
-            .setEnabledIf(w -> {
-                String raw = overrideTextSyncer.getValue();
-                return raw != null && !raw.isEmpty();
-            })
-            .marginBottom(2)
-            .widthRel(1));
-
-        return list;
+    private <T> T vmd$preview(PanelSyncManager sync, Supplier<T> build) {
+        if (sync.isClient()) return build.get();
+        DropMap actual = multiblock.dropMap;
+        DropMap extra = multiblock.extraDropMap;
+        ItemStackHandler selected = multiblock.selected;
+        multiblock.selected = new ItemStackHandler(selected.getStacks());
+        try {
+            return build.get();
+        } finally {
+            multiblock.dropMap = actual;
+            multiblock.extraDropMap = extra;
+            multiblock.selected = selected;
+        }
     }
 
-    /** EX 齿轮不依赖本地矿表；仅改 GT 的按钮显示条件，不另注册面板或按钮。 */
+    /** 包住外部可取消的 HEAD，避免仅打开终端就改变在途批次。 */
+    @WrapMethod(method = "createRightPanelGapRow", require = 1)
+    private Flow vmd$previewMain(ModularPanel parent, PanelSyncManager sync, Operation<Flow> original) {
+        return vmd$preview(sync, () -> original.call(parent, sync));
+    }
+
+    /** GT 的同步器在构建后才读写。旧面板关闭往返期间，不能把新表的短数组发送给旧按钮。 */
+    @WrapOperation(
+        method = "createFilterPopup",
+        at = @At(
+            value = "NEW",
+            target = "(Ljava/lang/Class;Ljava/util/function/Supplier;Ljava/util/function/Consumer;Lcom/cleanroommc/modularui/utils/serialization/IByteBufAdapter;)Lcom/cleanroommc/modularui/value/sync/GenericSyncValue;"),
+        require = 1,
+        remap = false)
+    private GenericSyncValue vmd$bindRows(Class type, Supplier<ItemStackHandler> get, Consumer<ItemStackHandler> set,
+        IByteBufAdapter adapter, Operation<GenericSyncValue> original, PanelSyncManager sync, IPanelHandler panel) {
+        DropMap shown = multiblock.dropMap;
+        ItemStackHandler rows = OrdinaryMinerFilter.remap(
+            get.get()
+                .getStacks(),
+            shown.getOres());
+        if (sync.isClient()) {
+            set.accept(rows);
+            return original.call(type, get, set, adapter);
+        }
+        Supplier<ItemStackHandler> read = () -> multiblock.dropMap == shown ? get.get() : rows;
+        Consumer<ItemStackHandler> write = value -> {
+            if (multiblock.dropMap == shown) set.accept(OrdinaryMinerFilter.remap(value.getStacks(), shown.getOres()));
+        };
+        return original.call(type, read, write, adapter);
+    }
+
+    /** 预览和关闭中的旧弹窗也不能越过勾选保护去修改当前批次的名单模式。 */
     @ModifyArg(
+        method = "createRightButtonColumn",
+        at = @At(
+            value = "INVOKE",
+            target = "Lcom/cleanroommc/modularui/value/sync/BooleanSyncValue;<init>(Ljava/util/function/BooleanSupplier;Lcom/cleanroommc/modularui/utils/BooleanConsumer;)V"),
+        index = 1,
+        require = 1,
+        remap = false)
+    private BooleanConsumer vmd$bindMode(BooleanConsumer set) {
+        DropMap shown = multiblock.dropMap;
+        return value -> { if (multiblock.dropMap == shown) set.accept(value); };
+    }
+
+    /** GTNL 可在 createFilterPopup 的 HEAD 直接返回空弹窗，在构建器外观察结果才不依赖注入顺序。 */
+    @WrapOperation(
         method = "createRightPanelGapRow",
         at = @At(
             value = "INVOKE",
-            target = "Lcom/cleanroommc/modularui/widgets/layout/Flow;childIf(ZLjava/util/function/Supplier;)Lcom/cleanroommc/modularui/api/widget/IParentWidget;"),
-        index = 0,
+            target = "Lcom/cleanroommc/modularui/value/sync/PanelSyncManager;syncedPanel(Ljava/lang/String;ZLcom/cleanroommc/modularui/value/sync/PanelSyncHandler$IPanelBuilder;)Lcom/cleanroommc/modularui/api/IPanelHandler;"),
         require = 1,
         remap = false)
-    private boolean vmd$showFilterGear(boolean hasDropMap) {
-        return hasDropMap || multiblock instanceof MTEVoidMinerEXBase;
-    }
-
-    /** 主面板开启期间更新 EX 矿表（停机也刷）；普通机型保留关闭、丢弃缓存、重开流程。 */
-    @Inject(method = "createRightPanelGapRow", at = @At("RETURN"), require = 1, remap = false)
-    private void vmd$onCreateRightPanelGapRow(ModularPanel parent, PanelSyncManager syncManager,
-        CallbackInfoReturnable<Flow> cir) {
-        if (cir.isCancelled()) return;
-
-        MTEVoidMinerBase mb = this.multiblock;
-
-        if (mb instanceof MTEVoidMinerEXBase) {
-            syncManager.onServerTick(((IVoidMinerOverride) mb)::vmd$refreshExFilter);
-            return;
-        }
-
-        IPanelHandler filterPanel = syncManager.findPanelHandlerNullable("filter");
-        if (filterPanel == null) return;
-
-        vmd$lastSeenVersion = ((IVoidMinerOverride) mb).vmd$getDimChangeVersion();
-
-        // 等客户端往返确认关闭后再丢弃缓存（避免 closeSubPanels NPE），下一 tick 重开。
-        syncManager.onServerTick(() -> {
-            switch (vmd$refreshState) {
-                case 1: // CLOSING - 等待面板经客户端往返后完全关闭
-                    if (!filterPanel.isPanelOpen()) {
-                        vmd$forceDisposePanel((PanelSyncHandler) filterPanel);
-                        vmd$refreshState = 2;
-                    }
-                    return;
-                case 2: // DISPOSED - 以全新 UI 重开
-                    filterPanel.openPanel();
-                    ((PanelSyncHandler) filterPanel).syncToClient(PanelSyncHandler.SYNC_OPEN);
-                    vmd$refreshState = 0;
-                    return;
-                default: // IDLE - 监视变化
-                    break;
-            }
-            int currentVersion = ((IVoidMinerOverride) mb).vmd$getDimChangeVersion();
-            if (currentVersion != vmd$lastSeenVersion) {
-                vmd$lastSeenVersion = currentVersion;
-                if (filterPanel.isPanelOpen()) {
-                    // 发送关闭请求，客户端往返后服务端才见 isPanelOpen()==false
-                    filterPanel.closePanel();
-                    vmd$refreshState = 1;
-                } else {
-                    // 未打开：仅丢弃缓存，下次打开即为全新内容
-                    vmd$forceDisposePanel((PanelSyncHandler) filterPanel);
+    private IPanelHandler vmd$watchEmptyFilter(PanelSyncManager main, String key, boolean subPanel,
+        IPanelBuilder builder, Operation<IPanelHandler> original) {
+        GtnlEmptyFilterRefresh refresh = GtnlEmptyFilterRefresh.forPanel(main, () -> {
+            ModDimensionDef local = DimensionDef.getDefForWorld(baseMetaTileEntity.getWorld());
+            return local != null && local.canBeVoidMined();
+        }, () -> ((IVoidMinerOverride) multiblock).vmd$getDimChangeVersion());
+        IPanelBuilder observed = (popup, handler) -> {
+            DropMap active = multiblock.dropMap;
+            return vmd$preview(popup, () -> {
+                ModularPanel panel = builder.buildUI(popup, handler);
+                if (refresh != null) {
+                    refresh.onBuilt(popup, multiblock.dropMap, OrdinaryMinerFilter.usable(active) ? active : null);
                 }
-            }
+                return panel;
+            });
+        };
+        if (refresh == null) return original.call(main, key, subPanel, observed);
+        PanelSyncHandler filter = (PanelSyncHandler) original.call(main, key, subPanel, observed);
+        main.onServerTick(() -> {
+            DropMap active = multiblock.dropMap;
+            Action action = refresh
+                .tick(filter.isPanelOpen(), OrdinaryMinerFilter.usable(active) ? active : null, this::vmd$slotTable);
+            if (action == Action.CLOSE) filter.closePanel();
+            else if (action == Action.DISPOSE) vmd$forceDisposePanel(filter);
+            else if (action == Action.REOPEN) vmd$reopenPanel(filter);
         });
+        return filter;
     }
 
     /** createFilterPopup HEAD 注入：客户端 MTE 的 dropMap 可能过期（calculateDropMap 只在服务端跑），先在此纠正。 */
     @Inject(method = "createFilterPopup", at = @At("HEAD"), require = 1, remap = false, cancellable = true)
     private void vmd$onCreateFilterPopup(PanelSyncManager syncManager, IPanelHandler panelHandler,
         CallbackInfoReturnable<ModularPanel> cir) {
-        if (cir.isCancelled()) return;
+        if (cir.isCancelled() || VoidMinerGuiOwnership.hasExternalOverride(syncManager)) return;
 
-        MTEVoidMinerBase mb = multiblock;
-        if (mb instanceof MTEVoidMinerEXBase) {
-            cir.setReturnValue(ExVoidMinerFilterPanel.create(syncManager, (IVoidMinerOverride) mb));
-            return;
-        }
+        // 移除方块或覆写失效时也要重建本地表，不能沿用客户端上次预览的引用。
+        String name = vmd$previewName();
+        DropMap base = name == null ? null : VoidMinerUtility.dropMapsByDimName.get(name);
+        DropMap extra = name == null ? null : VoidMinerUtility.extraDropsByDimName.get(name);
+        multiblock.dropMap = base == null ? new DropMap() : base;
+        multiblock.extraDropMap = extra == null ? new DropMap() : extra;
+        multiblock.dropMap.isDistributionCached(multiblock.extraDropMap);
+        if (!OrdinaryMinerFilter.usable(multiblock.dropMap)) cir.setReturnValue(vmd$emptyFilterPanel());
+    }
 
-        // 从覆写槽位解析矿表；数据异常仅记 DEBUG，走无矿表兜底面板。
+    /** 只读槽位，不提交目标或修改当前批次权重。 */
+    @Unique
+    private String vmd$slotName() {
+        ItemStack slot = multiblock.mInventory[1];
+        if (slot == null || !(slot.getItem() instanceof ItemDimensionDisplay)) return null;
         try {
-            ItemStack slotStack = mb.mInventory[1];
-            if (slotStack != null && slotStack.getItem() instanceof ItemDimensionDisplay) {
-                String dimAbbr = ItemDimensionDisplay.getDimension(slotStack);
-                if (dimAbbr != null && !"None".equals(dimAbbr)) {
-                    String targetDimName = DimensionHelper.ABBR_TO_INTERNAL.get(dimAbbr);
-                    if (targetDimName != null) {
-                        VoidMinerUtility.DropMap resolvedMap = VoidMinerUtility.dropMapsByDimName.get(targetDimName);
-                        if (resolvedMap != null) {
-                            VoidMinerUtility.DropMap extraMap = VoidMinerUtility.extraDropsByDimName
-                                .getOrDefault(targetDimName, new VoidMinerUtility.DropMap());
-                            resolvedMap.isDistributionCached(extraMap);
-                            mb.dropMap = resolvedMap;
-                            mb.extraDropMap = extraMap;
-                            if (resolvedMap.getOres() != null
-                                && mb.selected.getSlots() < resolvedMap.getOres().length) {
-                                mb.selected.setSize(resolvedMap.getOres().length);
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Failed to resolve override drop map from the controller slot", e);
-        }
-
-        // 兜底：矿表为 null 或无矿物时显示无矿物面板
-        VoidMinerUtility.DropMap dm = mb.dropMap;
-        if (dm == null) {
-            cir.setReturnValue(vmd$emptyFilterPanel());
-            return;
-        }
-        dm.isDistributionCached(mb.extraDropMap);
-        if (dm.getOres() == null || dm.getOres().length == 0) {
-            cir.setReturnValue(vmd$emptyFilterPanel());
-            return;
-        }
-        int oreCount = dm.getOres().length;
-        if (mb.selected.getSlots() < oreCount) {
-            mb.selected.setSize(oreCount);
+            String name = DimensionHelper.ABBR_TO_INTERNAL.get(ItemDimensionDisplay.getDimension(slot));
+            return name != null && VoidMinerUtility.dropMapsByDimName.containsKey(name) ? name : null;
+        } catch (RuntimeException e) {
+            LOG.warn("Failed to resolve void miner preview", e);
+            return null;
         }
     }
 
-    /** 强制丢弃弹窗缓存并同步客户端；公开 API deleteCachedPanel 在面板打开时空操作，故走 Invoker。 */
+    /** 撤销覆写时，预览与建窗必须回到同一个本地维度。 */
+    @Unique
+    private String vmd$previewName() {
+        String name = vmd$slotName();
+        if (name == null) {
+            ModDimensionDef local = DimensionDef.getDefForWorld(baseMetaTileEntity.getWorld());
+            if (local != null && local.canBeVoidMined()) name = local.getDimensionName();
+        }
+        return name;
+    }
+
+    /** 只读注册表，未缓存的非空表也能识别，不提前合并额外掉落。 */
+    @Unique
+    private DropMap vmd$slotTable() {
+        String name = vmd$previewName();
+        if (name == null) return null;
+        DropMap table = VoidMinerUtility.dropMapsByDimName.get(name);
+        if (table == null) return null;
+        DropMap extra = VoidMinerUtility.extraDropsByDimName.get(name);
+        return table.getTotalWeight() > 0 || (extra != null && extra.getTotalWeight() > 0) ? table : null;
+    }
+
+    /** 服务端 openPanel 只构建本地面板，需另通知客户端打开一次。 */
+    @Unique
+    private static void vmd$reopenPanel(PanelSyncHandler filter) {
+        filter.openPanel();
+        filter.syncToClient(PanelSyncHandler.SYNC_OPEN);
+    }
+
+    /** 服务端不保留 openedPanel，公开的 deleteCachedPanel 不生效；丢弃缓存后通知客户端一次。 */
     @Unique
     private static void vmd$forceDisposePanel(PanelSyncHandler psh) {
         ((PanelSyncHandlerInvoker) (Object) psh).invokeDisposePanel();

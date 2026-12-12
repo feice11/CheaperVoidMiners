@@ -14,12 +14,12 @@ gt.blockmachines.surfaceplanetarygassiphon.name=Surface Planetary Gas Siphon
 vmd.mbtt.machine_type=Void Fluid Driller
 vmd.mbtt.info.1=Extracts underground fluids without Mining Pipes or depleting chunk reserves.
 vmd.mbtt.info.2=Use a Dimension Display block in the controller slot; leave empty for the current dimension.
-vmd.mbtt.info.3=Input bus: programmed circuit config 1..N selects the Nth fluid in the dimension's list (see NEI).
-vmd.mbtt.info.4=No circuit, config 0, or an out-of-range config prevents startup.
-vmd.mbtt.info.5=Highest-tier drill head in the input bus: Iron x4, Steel x16, Titanium x64, Naquadah x256, Infinity x1024. 0.1% chance to consume one at cycle start.
-vmd.mbtt.info.6=Per 100 ticks: 1000 mB x 4^(effective tier - LV + 1) x 16^(machine rank) x 4^(drill class + 1). Iron is rank 0; no drill head means no boost. Infinity uses base 16 for the effective tier term.
-vmd.mbtt.info.7=Energy hatches: LV and above, multi-amp overclocking, up to +2 tiers.
-vmd.mbtt.info.8=1A draw, up to 2 boosts
+vmd.mbtt.info.3=Set a circuit in the input bus to 1..N to select the Nth fluid for this dimension (see NEI). Missing, zero or out-of-range settings prevent startup.
+vmd.mbtt.info.4=Raw output per 100 ticks: 1000 mB × 8^machine rank × voltage bonus × drill bonus. Model I is rank 0. Each tier from LV adds a factor of 2 for I–IV or 4 for V.
+vmd.mbtt.info.5=Only the best drill head in the input bus counts. Raw bonus: None ×1, Iron ×2, Steel ×4, Titanium ×8, Naquadah ×16, Infinity ×32. Each successful start has a 0.1% chance to consume one.
+vmd.mbtt.info.6=After 65,536,000 mB, each doubling of the raw multiplier adds only 65,536,000 mB. Model V at UV: 851,968,000 mB without a head or 1,179,648,000 mB with Infinity.
+vmd.mbtt.info.7=Requires at least LV. Draws 1A at the effective tier at full efficiency. At the same voltage, 4A adds one tier and 16A adds two (maximum).
+vmd.mbtt.info.8=Voids overflow by default. With protection, a hatch must accept just 1 mB to start. Unaccepted fluid survives reloads and must drain before the next run.
 vmd.mbtt.structure.front_bottom_center=Controller, front bottom center
 vmd.mbtt.structure.center_shaft_frame=Frame Blocks (shaft above the controller)
 vmd.mbtt.structure.frame=%s Frame Blocks (plus-shaped middle layers)
@@ -29,13 +29,14 @@ vmd.mbtt.structure.input_bus=Input Bus (drill head and programmed circuit)
 vmd.mbtt.structure.output_bus=Output Bus (optional)
 vmd.mbtt.structure.output_hatch=Output Hatch (fluid output, required)
 
-# Void Fluid Driller GUI
+# Void Fluid Driller and Surface Planetary Gas Siphon GUI
 vmd.gui.planet=Planet: %s
 vmd.gui.fluid=Fluid: %s
 vmd.gui.fluid.none=None
-vmd.gui.drill=Drill: %s
+vmd.gui.drill=Drill (raw bonus): %s
 vmd.gui.planet.unknown=Unknown
 vmd.gui.drill.none=None
+vmd.gui.pending_output=Pending output: %s mB
 
 # Tooltip ownership line
 vmd.credit.added_by=Added by %s
@@ -50,7 +51,7 @@ GT5U.gui.text.recipe_result.vmd_drilling=Extracting underground fluids
 GT5U.gui.text.recipe_result.vmd_no_fluid_data=No underground fluid data for this dimension
 GT5U.gui.text.recipe_result.vmd_circuit_required=No programming circuit inserted
 GT5U.gui.text.recipe_result.vmd_circuit_out_of_range=Circuit configuration exceeds the fluid count of this dimension
-GT5U.gui.text.recipe_result.vmd_output_full=Fluid output full
+GT5U.gui.text.recipe_result.vmd_output_full=Waiting for pending fluid to drain or for output space
 GT5U.gui.text.recipe_result.vmd_siphoning=Siphoning planetary atmosphere
 GT5U.gui.text.recipe_result.vmd_siphon_no_gas_data=GT5u planetary gas list is empty, the machine is unusable
 GT5U.gui.text.recipe_result.vmd_siphon_circuit_required=No programming circuit inserted
@@ -62,11 +63,11 @@ GT5U.gui.text.recipe_result.vmd_siphon_no_mining_pipe=Not enough Mining Pipes in
 vmd.siphon.machine_type=Surface Gas Siphon
 vmd.siphon.info.1=Build on the ground in any dimension; no orbital station needed.
 vmd.siphon.info.2=Input bus: match the NEI recipe's circuit config (1..N), not its row. No circuit, config 0, or an invalid config prevents startup. The gas sets Drilling Depth (1–4).
-vmd.siphon.info.3=Output = base amount shown in NEI x 16^max(0, machine voltage tier - planet tier), before drill and overclock bonuses. The machine voltage tier must be at least the planet tier.
-vmd.siphon.info.4=Base EU/t = Drilling Depth x 4^(planet tier + 2). Lossless OC: x2 output and x4 EU/t per level. The 16^ boost does not affect EU/t.
-vmd.siphon.info.5=Uses the highest drill head in the input bus: Iron x4, Steel x16, Titanium x64, Naquadah x256, Infinity x1024. One 1% consumption roll per successful start, including batches.
+vmd.siphon.info.3=The machine voltage tier must meet the planet tier. Each tier above it multiplies the NEI base output by 4, before drill, overclock and batch bonuses.
+vmd.siphon.info.4=Base EU/t = drilling depth × 4^(planet tier + 2). The voltage tier bonus costs no extra power. Each lossless overclock gives ×2 output for ×4 EU/t.
+vmd.siphon.info.5=Only the highest-tier drill head in the input bus counts: Iron ×2, Steel ×4, Titanium ×8, Naquadah ×16, Infinity ×32. No head: ×1. Each successful start has a 1% chance to consume one, rolled once per batch.
 vmd.siphon.info.6=Keep Drilling Depth x 64 Mining Pipes in the input bus (not consumed). Base cycle: 10 seconds before coil speed bonuses. Heating Coils are required. Batch time budget: 2844 ticks.
-vmd.siphon.info.7=Fluid protection: even a small hatch can start a run. Completed gas is saved and must drain before the next run; switching void modes cannot discard already protected gas.
+vmd.siphon.info.7=With fluid protection, 1 mB of free space for the gas is enough to start. Large outputs drain in parts. Protected gas survives reloads and void mode changes and must drain before the next run.
 vmd.siphon.structure.controller=Controller, front center of the main body, 16th layer
 vmd.siphon.structure.siphon_casing=Planetary Siphon Casings
 vmd.siphon.structure.frame=Tungstensteel Frame Box
@@ -101,29 +102,29 @@ vmd.miner.selection.invalid=Invalid circuit configuration
 
 # Void Miner EX tooltip
 vmd.ex.machine_type=Miner
-vmd.ex.eu=1A draw, up to 2 boosts, min %s tier
-vmd.ex.gas.intro=Supply §b%s L/s§7 of noble gas to boost §6output
+vmd.ex.eu=Requires %s or higher. Draws 2A at the effective tier at full efficiency. The tier, roll count and gas bonus are fixed at startup and saved across reloads.
+vmd.ex.gas.intro=Optional noble gas boost: §b%s L/s§7 by default. When the GTNL tweak is enabled and handles gas use, each successful boost costs §b20 L§7, once per run or batch.
 vmd.ex.gas.neon=Neon
 vmd.ex.gas.krypton=Krypton
 vmd.ex.gas.xenon=Xenon
 vmd.ex.gas.oganesson=Oganesson
-vmd.ex.output=%s ores/s from the current dimension
-vmd.ex.output.voltage=Multi-amp tier conversion, up to +2; x8 output per tier above (x12 for EX III)
-vmd.ex.whitelist.item=Put ore in the input bus to filter by material. Regular and small (poor) ores match separately, regardless of host rock.
+vmd.ex.output=Default base rate: %s ores/s. Each roll is capped at 2,147,483,647 ores. A batch has 16 independent rolls.
+vmd.ex.output.voltage=At the same voltage, 8A adds one tier and 32A adds two. Output: ×%s per effective tier above the machine tier.
+vmd.ex.whitelist.item=Only ore filter selections affect output. Regular and small (poor) ores of each material match separately across host rocks.
 vmd.ex.whitelist.toggle=Screwdriver toggles whitelist/blacklist.
-vmd.ex.blacklist.warn=Rejected ores are §4VOIDED§r.
+vmd.ex.blacklist.warn=If no ores in the current table are selected, both modes keep all ores. Rejected ores are §4VOIDED§r.
 vmd.ex.structure.casing=§63-8x§7 %s (hatches can replace bottom casings)
 vmd.ex.structure.frame=§615x§7 %s
 vmd.ex.structure.energy_hatch=%s+, Any base casing
 vmd.ex.structure.maintenance_hatch=Any base casing
-vmd.ex.structure.input_bus=Mining Pipes or Ores, optional, any base casing
+vmd.ex.structure.input_bus=Optional, any base casing
 vmd.ex.structure.input_hatch=Optional noble gas, any base casing
 vmd.ex.structure.output_bus=Any base casing
 
 # Void Miner EX dimension override (merged from Void-Miner-Tweak-Mod)
 vmd.gui.override.description=Dimension Override: 
 vmd.gui.override.failed=No ore data for the target dimension; using the current dimension.
-vmd.gui.override.error=No ore data for the target dimension.
+vmd.gui.override.error=No usable ore table for this target. Replace or remove the Dimension Display block to start a new run.
 vmd.gui.override.end_asteroids=T0: End Asteroids (same as The End)
 vmd.gui.filter.loading=Loading ore filter...
 vmd.gui.filter.no_ores=No ores available. Use a Dimension Display block to select a target.

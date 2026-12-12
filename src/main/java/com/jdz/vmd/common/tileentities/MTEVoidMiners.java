@@ -9,9 +9,9 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 /**
  * 三个 EX 虚空采矿机阶段（EX I/II/III），构建在 GT 虚空采矿机多方块（{@link MTEVoidMinerEXBase}）之上。
- * 构造传入的 TIER_MULTIPLIER（4/8/16）保持上游档位语义；实际产出在该值之上于输出端统一 ×24 加强，
- * 并叠乘机器升级项（每升一档 EX 机器 ×64，见 {@link MTEVoidMinerEXBase#getMachineUpgradeFactor}）：
- * 等效 EX1/2/3 = 192/12288/786432 ores/s，见 {@link MTEVoidMinerEXBase#addOutputPartial}。
+ * 构造传入的 TIER_MULTIPLIER（4/8/16）保持上游档位语义；实际产出在该值之上于输出端统一 ×16 加强，
+ * 并叠乘机器升级项（每升一档 EX 机器 ×64，见 {@link ExMinerYield#amount}）：
+ * 等效 EX1/2/3 = 128/8192/524288 ores/s，见 {@link MTEVoidMinerEXBase#addOutputPartial}。
  * 每个具体类须显式携带 {@link IMetaTileEntity.SkipGenerateName}（注解不继承），显示名来自 lang 键。
  * getControllerTextureIndex 统一取自 {@code Casings.XxxCasing.getTextureId()}：与机壳 ItemList 同
  * 方块同 meta，且避免 meta 0 层级机壳贴图 id 为 0 违反 casingIndex>0 契约（详见 MTEVoidMinerEXBase）。

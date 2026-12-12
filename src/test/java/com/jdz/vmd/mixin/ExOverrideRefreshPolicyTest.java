@@ -1,7 +1,9 @@
 package com.jdz.vmd.mixin;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -15,6 +17,32 @@ import com.jdz.vmd.mixin.ExOverrideRefreshPolicy.Action;
 public class ExOverrideRefreshPolicyTest {
 
     private final ExOverrideRefreshPolicy policy = new ExOverrideRefreshPolicy();
+
+    /** 运行末尾开始的空窗跨过完工 tick；不重开旧表，确认移除时只唤醒一次。 */
+    @Test
+    public void runningRemovalBlocksRestartUntilOriginalDeadline() {
+        long deadline = 70 + ExOverrideRefreshPolicy.NULL_MARKER_DEBOUNCE_TICKS;
+        for (long tick = 70; tick < deadline; tick++) {
+            assertSame(Action.DEBOUNCE_HOLD, policy.onRefresh(false, "A", null, tick));
+            assertTrue(policy.blocksStart(null));
+            assertFalse(policy.shouldScheduleCheck(!policy.blocksStart(null), tick >= 75, true));
+        }
+        assertSame(Action.RESOLVE, policy.onRefresh(false, "A", null, deadline));
+        policy.onResolveResult(null, false, deadline);
+        assertFalse(policy.blocksStart(null));
+        assertTrue(policy.shouldScheduleCheck(!policy.blocksStart(null), true, true));
+        assertFalse(policy.shouldScheduleCheck(true, true, true));
+    }
+
+    @Test
+    public void replacementConfirmedDuringIdleWindowRestartsWithoutWaitingForRemoval() {
+        assertSame(Action.DEBOUNCE_HOLD, policy.onRefresh(false, "A", null, 90));
+        assertFalse(policy.shouldScheduleCheck(!policy.blocksStart(null), true, true));
+        assertSame(Action.RESOLVE, policy.onRefresh(false, "A", "B", 91));
+        policy.onResolveResult("B", true, 91);
+        assertTrue(policy.shouldScheduleCheck(!policy.blocksStart("B"), true, true));
+        assertFalse(policy.shouldScheduleCheck(true, true, true));
+    }
 
     /** 首次构建（矿表缺失）必须立即解析，无论 marker 内容。 */
     @Test
@@ -244,5 +272,51 @@ public class ExOverrideRefreshPolicyTest {
         policy.onResolveResult("", false, 0);
         assertSame(Action.THROTTLE_HOLD, policy.onRefresh(false, "A", "", 1));
         assertSame(Action.RESOLVE, policy.onRefresh(false, "A", "", 100));
+    }
+
+    @Test
+    public void failedMarkerCannotStartOnOldTableEvenAfterRetryLimit() {
+        for (int i = 0; i < ExOverrideRefreshPolicy.MAX_RESOLVE_FAILURES; i++) {
+            long tick = i * ExOverrideRefreshPolicy.RETRY_INTERVAL_TICKS;
+            assertSame(Action.RESOLVE, policy.onRefresh(false, "A", "B", tick));
+            policy.onResolveResult("B", false, tick);
+            assertTrue(policy.blocksStart("B"));
+        }
+        assertSame(Action.GIVE_UP, policy.onRefresh(false, "A", "B", 2000));
+        assertTrue(policy.blocksStart("B"));
+        assertFalse(policy.blocksStart("A"));
+        assertTrue(policy.blocksStart(null));
+        policy.onResolveResult(null, false, 2100);
+        assertFalse(policy.blocksStart(null));
+    }
+
+    /** 逐 tick 驱动首次失败至重试成功，GUI 重复查询不会额外触发配方检查。 */
+    @Test
+    public void idleServerSchedulesExactlyOneCheckOnRecovery() {
+        assertSame(Action.RESOLVE, policy.onRefresh(true, null, "B", 0));
+        policy.onResolveResult("B", false, 0);
+        for (long tick = 0; tick < 100; tick++) {
+            assertSame(Action.THROTTLE_HOLD, policy.onRefresh(false, null, "B", tick));
+            assertFalse(policy.shouldScheduleCheck(!policy.blocksStart("B"), true, true));
+        }
+        assertSame(Action.RESOLVE, policy.onRefresh(false, null, "B", 100));
+        policy.onResolveResult("B", true, 100);
+        assertTrue(policy.shouldScheduleCheck(!policy.blocksStart("B"), true, true));
+        assertFalse(policy.shouldScheduleCheck(true, true, true));
+    }
+
+    /** 达到上限后换回原表无需重建。关机或有在途批次时不额外触发开工。 */
+    @Test
+    public void returnToActiveTableRespectsManualShutdownAndInFlightCycles() {
+        for (int i = 0; i < 10; i++) policy.onResolveResult("B", false, i * 100L);
+        assertSame(Action.GIVE_UP, policy.onRefresh(false, "A", "B", 1000));
+        assertFalse(policy.shouldScheduleCheck(!policy.blocksStart("B"), true, true));
+        assertSame(Action.NOOP, policy.onRefresh(false, "A", "A", 1001));
+        assertTrue(policy.shouldScheduleCheck(!policy.blocksStart("A"), true, true));
+        assertFalse(policy.shouldScheduleCheck(false, true, true));
+        assertFalse(policy.shouldScheduleCheck(true, true, false));
+        assertFalse(policy.shouldScheduleCheck(true, true, true));
+        assertFalse(policy.shouldScheduleCheck(false, false, true));
+        assertFalse(policy.shouldScheduleCheck(true, false, true));
     }
 }

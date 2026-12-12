@@ -1,11 +1,17 @@
 package com.jdz.vmd.api.recipe;
 
+import net.minecraft.item.ItemStack;
+
+import com.jdz.vmd.common.tileentities.DrillSelection;
+import com.jdz.vmd.common.tileentities.IntegratedCircuitInputs;
+
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMapBackend;
+import gregtech.api.recipe.RecipeMapBackendPropertiesBuilder;
 import gregtech.api.recipe.RecipeMapBuilder;
 
 /**
- * 仅供 NEI 展示的产出配方表。GT 在构建 {@link RecipeMap} 时注册类别和处理器，
+ * 产出配方表供 NEI 展示及输入总线过滤，不参与机器配方匹配。GT 在构建 {@link RecipeMap} 时注册类别和处理器，
  * 因此须在 NEI 于 postInit 构建处理器列表前调用 {@link #register()} 触发类加载。
  */
 public final class VmdRecipeMaps {
@@ -24,7 +30,7 @@ public final class VmdRecipeMaps {
 
     /** 虚空流体钻机与木制虚空流体泵的产出配方：某个维度的流体。 */
     public static final RecipeMap<RecipeMapBackend> voidFluidDrillerRecipes = RecipeMapBuilder
-        .of("vmd.recipe.voidfluiddriller")
+        .of("vmd.recipe.voidfluiddriller", VmdRecipeMaps::drillBackend)
         .maxIO(1, 0, 0, MAX_FLUID_OUTPUTS)
         .minInputs(1, 0)
         .frontend(VmdFrontend::new)
@@ -52,7 +58,7 @@ public final class VmdRecipeMaps {
      * 机器直接按电路查全局气体表，不用本表匹配配方。
      */
     public static final RecipeMap<RecipeMapBackend> surfaceGasSiphonRecipes = RecipeMapBuilder
-        .of("vmd.recipe.surfacegassiphon")
+        .of("vmd.recipe.surfacegassiphon", VmdRecipeMaps::drillBackend)
         .maxIO(2, 0, 0, 1)
         .minInputs(1, 0)
         .frontend(VmdFrontend::new)
@@ -60,6 +66,18 @@ public final class VmdRecipeMaps {
             builder -> builder.setHeight(240)
                 .setMultipleWidgetsAllowed(false))
         .build();
+
+    /** 保留 NEI 的原始配方和采矿管索引，另放行可选钻头及编程电路，不把钻头注册成必需原料。 */
+    private static RecipeMapBackend drillBackend(RecipeMapBackendPropertiesBuilder properties) {
+        return new RecipeMapBackend(properties) {
+
+            @Override
+            public boolean containsInput(ItemStack item) {
+                return IntegratedCircuitInputs.isIntegratedCircuit(item) || DrillSelection.isDrill(item)
+                    || super.containsInput(item);
+            }
+        };
+    }
 
     private VmdRecipeMaps() {}
 

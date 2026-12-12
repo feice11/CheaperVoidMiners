@@ -14,12 +14,12 @@ gt.blockmachines.surfaceplanetarygassiphon.name=地表行星气体钻机
 vmd.mbtt.machine_type=虚空流体钻机
 vmd.mbtt.info.1=无需采矿管道即可抽取地下流体，不耗尽区块储量。
 vmd.mbtt.info.2=控制器放维度显示方块可选维度，留空用当前维度。
-vmd.mbtt.info.3=在输入总线放编程电路，配置 1..N 选该维度流体表第 N 项（见 NEI）。
-vmd.mbtt.info.4=无电路、配置 0 或越界均不启动。
-vmd.mbtt.info.5=取输入总线最高阶钻头：铁 ×4、钢 ×16、钛 ×64、硅岩 ×256、无尽 ×1024。周期启动时有 0.1% 概率消耗 1 个。
-vmd.mbtt.info.6=每 100 tick 产出 1000 mB × 4^(有效电压档 - LV + 1) × 16^(机器阶级) × 4^(钻头阶级 + 1)。铁机为 0 阶，无钻头不加成。无尽钻机电压项底数为 16。
-vmd.mbtt.info.7=能源仓：LV 起，可多安超频，最多 2 次超频。
-vmd.mbtt.info.8=耗电1A，最多2次超频
+vmd.mbtt.info.3=输入总线放编程电路，配置 1..N 选该维度第 N 种流体（见 NEI）。无电路、配置 0 或越界均不启动。
+vmd.mbtt.info.4=每 100 tick 原始产量为 1000 mB × 8^机器阶级 × 电压倍率 × 钻头倍率。I 型为 0 阶。从 LV 起，I–IV 型每档 ×2，V 型每档 ×4。
+vmd.mbtt.info.5=只取输入总线最高阶钻头的原始倍率：无 ×1、铁 ×2、钢 ×4、钛 ×8、硅岩 ×16、无尽 ×32。成功开工时有 0.1% 概率消耗 1 个。
+vmd.mbtt.info.6=达到 65,536,000 mB 后，原始倍率每再翻倍只增产 65,536,000 mB。V 型在 UV 档：无钻头 851,968,000 mB，无尽钻头 1,179,648,000 mB。
+vmd.mbtt.info.7=最低有效电压档为 LV，满效率消耗该档 1A。同电压合计 4A 升一档，16A 升两档，最多升两档。
+vmd.mbtt.info.8=默认销毁溢出流体。开启保护后，输出仓能接收 1 mB 即可开工。完工后只扣除实际接收量，待排余量随存档保留，排完再开工。
 vmd.mbtt.structure.front_bottom_center=控制器，前下方中心
 vmd.mbtt.structure.center_shaft_frame=框架方块（控制器正上方立柱）
 vmd.mbtt.structure.frame=%s个框架方块（中部十字层）
@@ -29,13 +29,14 @@ vmd.mbtt.structure.input_bus=输入总线（钻头与编程电路）
 vmd.mbtt.structure.output_bus=输出总线（可选）
 vmd.mbtt.structure.output_hatch=输出仓（流体输出，必需）
 
-# 虚空流体钻机 GUI
+# 虚空流体钻机与地表行星气体钻机 GUI
 vmd.gui.planet=星球：%s
 vmd.gui.fluid=流体：%s
 vmd.gui.fluid.none=无
-vmd.gui.drill=钻头：%s
+vmd.gui.drill=钻头（原始倍率）：%s
 vmd.gui.planet.unknown=未知
 vmd.gui.drill.none=无
+vmd.gui.pending_output=待排余量：%s mB
 
 # 物品归属行
 vmd.credit.added_by=由 %s 添加
@@ -50,7 +51,7 @@ GT5U.gui.text.recipe_result.vmd_drilling=正在抽取地下流体
 GT5U.gui.text.recipe_result.vmd_no_fluid_data=该维度没有地下流体数据
 GT5U.gui.text.recipe_result.vmd_circuit_required=未插入编程电路
 GT5U.gui.text.recipe_result.vmd_circuit_out_of_range=编程电路配置超出该维度流体数量
-GT5U.gui.text.recipe_result.vmd_output_full=流体输出已满
+GT5U.gui.text.recipe_result.vmd_output_full=正在等待排出余量或腾出流体输出空间
 GT5U.gui.text.recipe_result.vmd_siphoning=正在抽取行星大气气体
 GT5U.gui.text.recipe_result.vmd_siphon_no_gas_data=GT5u 行星气体清单为空，机器不可用
 GT5U.gui.text.recipe_result.vmd_siphon_circuit_required=未插入编程电路
@@ -62,11 +63,11 @@ GT5U.gui.text.recipe_result.vmd_siphon_no_mining_pipe=输入总线的采矿管�
 vmd.siphon.machine_type=地表气体钻机
 vmd.siphon.info.1=可建在任意维度地表，无需轨道空间站。
 vmd.siphon.info.2=按 NEI 配方所示配置（1..N）在输入总线放编程电路，不按列表行序。无电路、配置 0 或越界均不启动；所选气体决定钻井深度（1–4）。
-vmd.siphon.info.3=产量 = NEI 所示基础量 × 16^max(0, 机器电压档 − 行星 Tier)（未计钻头及超频）；行星 Tier 高于机器电压档的气体不可选。
-vmd.siphon.info.4=基础 EU/t = 钻井深度 × 4^(行星 Tier + 2)。无损超频每级产量 ×2、耗电 ×4；16^ 产量加成不影响耗电。
-vmd.siphon.info.5=取输入总线最高阶钻头：铁 ×4、钢 ×16、钛 ×64、硅岩 ×256、无尽 ×1024。每次成功启动仅判定一次 1% 消耗概率，批量亦同。
+vmd.siphon.info.3=机器电压档不得低于行星档。每高一档，NEI 所示基础产量 ×4；钻头、超频和批量倍率另计。
+vmd.siphon.info.4=基础 EU/t = 钻井深度 × 4^(行星档 + 2)。电压档差加成不增加耗电；无损超频每级产量 ×2、耗电 ×4。
+vmd.siphon.info.5=只用输入总线最高阶钻头：铁 ×2、钢 ×4、钛 ×8、硅岩 ×16、无尽 ×32。无钻头 ×1。每次成功开工有 1% 概率消耗 1 个，整批只判定一次。
 vmd.siphon.info.6=输入总线需常备 钻井深度 × 64 根采矿管道（不消耗）。基础周期 10 秒（未计线圈加速），必须安装加热线圈；批量时长预算为 2844t。
-vmd.siphon.info.7=开启流体输出保护时，小仓也能开工。完工气体会保存，排完才启动下一轮；切换销毁模式不会丢弃已受保护的气体。
+vmd.siphon.info.7=开启流体输出保护后，输出仓能接收 1 mB 气体即可开工。大批量分片排出，受保护的完工余量随存档保留，切换销毁模式也不会丢失，排完再开工。
 vmd.siphon.structure.controller=控制器，主体正面中部第 16 层
 vmd.siphon.structure.siphon_casing=行星虹吸机械方块
 vmd.siphon.structure.frame=钨钢框架
@@ -101,29 +102,29 @@ vmd.miner.selection.invalid=无效电路配置
 
 # 虚空矿机 EX tooltip（多方块）
 vmd.ex.machine_type=采矿机
-vmd.ex.eu=耗电1A，最多2次超频，最低%s电压
-vmd.ex.gas.intro=可提供 §b%s L/s§7 惰性气体提升 §6产量
+vmd.ex.eu=最低有效档为 %s，满效率按有效档消耗 2A。开工锁定档位、抽矿次数和实际气体倍率，读档后沿用。
+vmd.ex.gas.intro=可用惰性气体增产。默认耗气 §b%s L/s§7；GTNL 启用并实际接管耗气时，每次成功用气消耗 §b20 L§7，整批只扣一次。
 vmd.ex.gas.neon=氖气
 vmd.ex.gas.krypton=氪气
 vmd.ex.gas.xenon=氙气
 vmd.ex.gas.oganesson=鿫
-vmd.ex.output=每秒产出 %s 个当前维度的矿石
-vmd.ex.output.voltage=多安折算档位，最多+2；有效档每高一级产量×8（EX III ×12）
-vmd.ex.whitelist.item=在输入总线放入矿石，按材料和类别筛选：普通矿与小矿（贫矿）分开，同类不限围岩。
+vmd.ex.output=默认基础产速：%s 个矿石/秒。每次抽矿最多 2,147,483,647 个，批量模式独立抽取 16 次。
+vmd.ex.output.voltage=同电压合计 8A 升一档，32A 升两档。有效档每高于本机一档，产量 ×%s。
+vmd.ex.whitelist.item=只按过滤面板中的勾选项筛选。普通矿和小矿（贫矿）分开，同类矿物不限围岩。
 vmd.ex.whitelist.toggle=用螺丝刀切换白名单/黑名单。
-vmd.ex.blacklist.warn=未通过过滤的矿石将被 §c销毁§r。
+vmd.ex.blacklist.warn=当前矿表无有效勾选时，两种模式均保留全部矿石。被过滤的矿石将被 §c销毁§r。
 vmd.ex.structure.casing=§63-8x§7 %s（底部机壳可换为仓体）
 vmd.ex.structure.frame=§615x§7 %s
 vmd.ex.structure.energy_hatch=任意基础机壳，最低 %s
 vmd.ex.structure.maintenance_hatch=任意基础机壳
-vmd.ex.structure.input_bus=钻杆或矿石（可选），任意基础机壳
+vmd.ex.structure.input_bus=可选，任意基础机壳
 vmd.ex.structure.input_hatch=惰性气体（可选），任意基础机壳
 vmd.ex.structure.output_bus=任意基础机壳
 
 # 虚空矿机 EX 维度覆写（合并自 Void-Miner-Tweak-Mod）
 vmd.gui.override.description=维度覆写为: 
 vmd.gui.override.failed=目标维度无矿表，改用机器所在维度。
-vmd.gui.override.error=目标维度无矿表。
+vmd.gui.override.error=目标维度无可用矿表，无法开工。请更换或移除维度显示方块。
 vmd.gui.override.end_asteroids=T0: 末地小行星（与末地掉落相同）
 vmd.gui.filter.loading=正在加载矿物筛选器……
 vmd.gui.filter.no_ores=无可用矿物。放入维度显示方块可选目标。

@@ -44,6 +44,7 @@ public class VmdMixinPlugin implements IMixinConfigPlugin {
         new HashSet<>(
             Arrays.asList(
                 "com.jdz.vmd.mixin.mixins.VMDVoidMinerBaseMixin",
+                "com.jdz.vmd.mixin.mixins.OrdinaryVoidMinerMixin",
                 "com.jdz.vmd.mixin.mixins.VMDVoidMinerBaseGuiMixin")));
 
     @Override
@@ -56,8 +57,7 @@ public class VmdMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        // 仅对与 vmtweak 注入目标重合的 mixin 让位；VMDEXRecipeStartMixin（GT MTEMultiBlockBase）与
-        // PanelSyncHandlerInvoker（MUI2 类）与之无冲突，恒应用。
+        // 独立 VMTweak 接管维度覆写和 GUI；只读的 EX 交付访问器仍需应用。
         if (VMTWEAK_OVERLAPPING_MIXINS.contains(mixinClassName)) {
             return !isVmtweakPresent();
         }

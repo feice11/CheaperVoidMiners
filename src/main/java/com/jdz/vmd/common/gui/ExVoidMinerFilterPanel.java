@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -116,6 +117,17 @@ public final class ExVoidMinerFilterPanel {
             .height(CELL_SIZE * Math.min(rowCount, VISIBLE_ROWS));
     }
 
+    /** 快照只用于显示。回包前多次点击会给 setter 相同的值，但每次都必须发送一次切换。 */
+    static BoolValue.Dynamic toggle(Supplier<View> view, int row, Consumer<Operation> request) {
+        if (row == -1) {
+            return new BoolValue.Dynamic(() -> view.get().blacklist, ignored -> request.accept(Operation.TOGGLE_MODE));
+        }
+        return new BoolValue.Dynamic(
+            () -> view.get()
+                .isSelected(row),
+            ignored -> request.accept(Operation.TOGGLE));
+    }
+
     /** 捕获该行的表 revision：控件永远不会把行号重绑到别的表。 */
     private static ToggleButton createOreButton(FilterSync sync, StringValue search, View table, int row) {
         ItemStack stack = table.rows.get(row)
@@ -123,17 +135,14 @@ public final class ExVoidMinerFilterPanel {
         String oreName = stack.getDisplayName()
             .toLowerCase(Locale.ROOT);
         return new ToggleButton()
-            .value(
-                new BoolValue.Dynamic(
-                    () -> sync.view.isSelected(row),
-                    selected -> sync.request(table.revision, row, selected ? Operation.SELECT : Operation.DESELECT)))
+            .value(toggle(() -> sync.view, row, action -> sync.request(table.revision, row, action)))
             .overlay(
                 new ItemDrawable(stack).asIcon()
                     .size(16))
             .background(true, GTGuiTextures.BUTTON_STANDARD_PRESSED.withColorOverride(Color.GREY.main))
             .background(false, GTGuiTextures.BUTTON_STANDARD)
-            .tooltipBuilder(false, tooltip -> describeOre(tooltip, stack, sync.view.blacklist, false))
-            .tooltipBuilder(true, tooltip -> describeOre(tooltip, stack, sync.view.blacklist, true))
+            .tooltipBuilder(false, tooltip -> describeOre(tooltip, stack, sync.view.keepsRow(row)))
+            .tooltipBuilder(true, tooltip -> describeOre(tooltip, stack, sync.view.keepsRow(row)))
             .setEnabledIf(
                 widget -> oreName.contains(
                     search.getStringValue()
@@ -141,11 +150,10 @@ public final class ExVoidMinerFilterPanel {
     }
 
     /** 保留 GT 的虚空/不虚空物品提示，按最近收到的模式显示。 */
-    private static void describeOre(RichTooltip tooltip, ItemStack stack, boolean blacklist, boolean selected) {
+    private static void describeOre(RichTooltip tooltip, ItemStack stack, boolean keep) {
         tooltip.addFromItem(stack);
         tooltip.addLine(
-            StatCollector.translateToLocal(
-                blacklist == selected ? "GT5U.gui.button.vm.tt.void" : "GT5U.gui.button.vm.tt.novoid"));
+            StatCollector.translateToLocal(keep ? "GT5U.gui.button.vm.tt.novoid" : "GT5U.gui.button.vm.tt.void"));
         tooltip.setAutoUpdate(true);
     }
 
@@ -153,11 +161,8 @@ public final class ExVoidMinerFilterPanel {
     private static Flow createControls(FilterSync sync) {
         return Flow.column()
             .child(
-                new ToggleButton().value(
-                    new BoolValue.Dynamic(
-                        () -> sync.view.blacklist,
-                        blacklist -> sync
-                            .request(sync.view.revision, -1, blacklist ? Operation.BLACKLIST : Operation.WHITELIST)))
+                new ToggleButton()
+                    .value(toggle(() -> sync.view, -1, action -> sync.request(sync.view.revision, -1, action)))
                     .tooltip(
                         false,
                         tooltip -> tooltip.add(StatCollector.translateToLocal("GT5U.gui.button.vm.whitelist")))
@@ -283,7 +288,7 @@ public final class ExVoidMinerFilterPanel {
             boolean resend = resendRequested.getAndSet(false);
             View next = miner.vmd$getExFilterView();
             int epoch = miner.vmd$getExFilterSyncEpoch();
-            // 被拒时视图内容不变，只有纪元能表明客户端乐观勾选被拒、需要再次回推权威快照。
+            // 请求被拒时服务端视图可能不变，仍需通过纪元向客户端重推权威快照。
             if (!init && !resend && epoch == sentEpoch && next.equals(sent)) return;
             syncToClient(SNAPSHOT, buffer -> {
                 buffer.writeLong(next.revision);

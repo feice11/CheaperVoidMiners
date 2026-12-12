@@ -76,7 +76,7 @@ public final class VmdOutputRecipeLoader {
      * 保留 128/192/256 等超 64 数量显示——普通 {@code copyAmount} 会截断到 64；"不消耗"语义由
      * 机器 tooltip 描述行 {@code vmd.siphon.info.6} 承载）→ 输出 = 该气体按旧 9t 基准产速折算的
      * 单周期基础量（与机器共用 {@link MTESurfacePlanetaryGasSiphon#calculateBaseOutputAmount}，
-     * 机器实际产出在其上叠加 16^ 电压加成、钻头加成与无损超频）。
+     * 机器实际产出在其上叠加 4^ 电压加成、钻头加成与无损超频）。
      * <p>
      * duration 取本机未计线圈加速的基准周期（{@link MTESurfacePlanetaryGasSiphon#BASE_PROCESS_TIME_TICKS}，
      * 10 秒 = 200t）；EUt 取原版公式 {@code calculateEUt(depth, planetTier)}（gtnhintergalactic 静态方法，
