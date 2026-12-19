@@ -13,10 +13,6 @@ final class DrillProduction {
     static final int BASE_OUTPUT_MB = 1000;
     static final int INFINITY_RUNG = 4;
 
-    /** 流体在第 16 次翻倍后改为线性增长，使所有合法周期都能用 GT 的单个 FluidStack 表示。 */
-    private static final int FLUID_DOUBLING_LIMIT = 16;
-    private static final long FLUID_STEP_MB = (long) BASE_OUTPUT_MB << FLUID_DOUBLING_LIMIT;
-
     private DrillProduction() {}
 
     /** 仅有效供电档位才可索引电压表。 */
@@ -33,13 +29,15 @@ final class DrillProduction {
         return rung + 1;
     }
 
-    /** 按机器、电压与钻头合计原始翻倍次数；超过阈值后，每增加一位仅增加一份阈值产量。 */
+    /**
+     * 按机器、电压与钻头合计原始翻倍次数。满配（无尽机 MAX + 无尽钻头）为 2^45 × 1000，仍在 long 范围内；
+     * 超过单个 FluidStack 上限的周期由控制器自管并分片交付。
+     */
     static long fluidAmount(int machineRung, int energyTier, int drillRung) {
         if (!hasPowerTier(energyTier)) return 0;
         int voltageBits = (machineRung == INFINITY_RUNG ? 2 : 1) * (energyTier - LV + 1);
         int bits = 3 * machineRung + voltageBits + drillBits(drillRung);
-        if (bits <= FLUID_DOUBLING_LIMIT) return (long) BASE_OUTPUT_MB << bits;
-        return FLUID_STEP_MB * (1 + bits - FLUID_DOUBLING_LIMIT);
+        return (long) BASE_OUTPUT_MB << bits;
     }
 
     /** 气体电压差每档 ×4；独立叠加钻头和原有每次无损超频 ×2，最后按批量放大。 */
@@ -59,6 +57,11 @@ final class DrillProduction {
     /** 一次完工只更新两个原生统计键，工作量不随气体数量增长。 */
     static void recordGasCycle(DrillProductionRecordInvoker recorder, long energy, long fluidKey, long amount) {
         recorder.vmd$invokeAddValue(RecordUtil.packEnergy(), energy);
+        recorder.vmd$invokeAddValue(fluidKey, amount);
+    }
+
+    /** 自管 long 周期完工时只记流体产量；周期能耗已由 GT 原生统计，不再重复写入。 */
+    static void recordFluidCycle(DrillProductionRecordInvoker recorder, long fluidKey, long amount) {
         recorder.vmd$invokeAddValue(fluidKey, amount);
     }
 

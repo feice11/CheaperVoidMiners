@@ -44,6 +44,7 @@ import com.gtnewhorizons.modularui.common.widget.FakeSyncWidget;
 import com.gtnewhorizons.modularui.common.widget.SlotWidget;
 import com.gtnewhorizons.modularui.common.widget.TextWidget;
 import com.jdz.vmd.api.recipe.VmdRecipeMaps;
+import com.jdz.vmd.mixin.mixins.DrillProductionRecordInvoker;
 
 import gregtech.GTMod;
 import gregtech.api.enums.GTValues;
@@ -70,6 +71,9 @@ import gregtech.api.util.GTOreDictUnificator;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
+import gregtech.common.tileentities.machines.multi.drone.MTEDroneCentre;
+import gregtech.common.tileentities.machines.multi.drone.MTEHatchDroneDownLink;
+import gregtech.common.tileentities.machines.multi.drone.production.ProductionRecord;
 import gtneioreplugin.plugin.item.ItemDimensionDisplay;
 import gtneioreplugin.util.DimensionHelper;
 
@@ -94,7 +98,10 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     /** 机器档阶梯（GT 电压索引 LV..UV），只确定机器阶级；电压加成另按实际供电档位计算。 */
     private static final int[] TIER_LADDER = { LV, MV, HV, LuV, UV };
 
-    /** 新周期只由 GT 的 mOutputFluids 保存；队列另兼容旧存档的 long 在制产量。 */
+    /**
+     * 产物账目：不超过单个 FluidStack 上限的周期沿用 GT 原生输出；更大的周期记为在制产量，完工后分片交付。
+     * 待排队列另兼容旧存档的 long 在制产量。
+     */
     private final PendingDrillOutputs outputs = new PendingDrillOutputs("vmdDrillerInFlight", "vmdDrillerPending");
 
     // GUI 显示状态，在 drawTexts() 中通过 FakeSyncWidget 同步。
@@ -268,6 +275,8 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
         outputs.load(tag);
+        // 同时保存了两种表示时（旧存档），以完整的 long 产量为准，避免 GT 抢先统计并交付旧数组。
+        if (outputs.hasInFlight()) mOutputFluids = null;
     }
 
     @Override
@@ -296,8 +305,9 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
 
     @Override
     protected void outputAfterRecipe() {
-        // 仅旧版 long 在制存档需要在此入队；新周期没有第二份在制记录。
-        outputs.finish(protectsExcessFluid());
+        // 自管 long 周期在此转待排并补记产量；原生周期已由 GT 统计入队，没有第二份在制记录。
+        final DrillFluidOutput completed = outputs.finish(protectsExcessFluid());
+        if (completed != null) recordFluidProduction(completed);
         // GT 随即检查下一轮配方；仓可接收时不额外插入空闲 tick。
         if (!outputs.isEmpty()) {
             outputs.drain(getBaseMetaTileEntity().getTimer(), getOutputHatches());
@@ -305,11 +315,26 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         }
     }
 
+    /** 自管周期完工时只补记流体产量：周期能耗已由 GT 按 mEUt 记入无人机统计，不重复写入。 */
+    private void recordFluidProduction(@NotNull DrillFluidOutput completed) {
+        if (mMaintenanceHatches.isEmpty() || !(mMaintenanceHatches.get(0) instanceof MTEHatchDroneDownLink link)) {
+            return;
+        }
+        final MTEDroneCentre centre = link.getCentre();
+        if (centre == null) return;
+        final ProductionRecord recorder = centre.productionDataRecorder;
+        if (!recorder.isActive()) return;
+        DrillProduction.recordFluidCycle(
+            (DrillProductionRecordInvoker) recorder,
+            completed.productionKey(),
+            completed.remaining());
+    }
+
     @Override
     protected @NotNull DrillOutputGui getGui() {
-        return new DrillOutputGui(this, outputs::remaining)
+        return new DrillOutputGui(this, outputs::remaining, outputs::inFlight)
             .detail("vmd.gui.planet", () -> displayDimensionAbbr, this::resolvePlanetDisplayName)
-            .detail("vmd.gui.fluid", () -> displayFluidKey, this::resolveFluidDisplayName)
+            .detail("vmd.gui.fluid", this::fluidDisplayKey, this::resolveFluidDisplayName)
             .detail("vmd.gui.drill", () -> displayDrillMaterial, this::resolveDrillDisplayName);
     }
 
@@ -354,16 +379,22 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         final Fluid fluid = selectedFluid.getFluid();
 
         final DrillSelection drill = DrillSelection.findDrill(inputs);
-        final int amount = Math.toIntExact(computeOutputAmount(energyTier, drill == null ? -1 : drill.rung));
-        final FluidStack output = new FluidStack(fluid, amount);
-        if (protectsExcessFluid() && !DrillFluidOutput.hasSpace(output, getOutputHatches())) {
+        final long amount = computeOutputAmount(energyTier, drill == null ? -1 : drill.rung);
+        // 整周期可能超过单仓上限，两种周期都只要求真实仓能接收 1 mB。
+        if (protectsExcessFluid() && !DrillFluidOutput.hasSpace(fluid, getOutputHatches())) {
             mEUt = 0;
             mMaxProgresstime = 0;
             return SimpleCheckRecipeResult.ofFailure("vmd_output_full");
         }
 
-        // 统计、GUI、WAILA 与 GT 存档均读取这同一笔周期产量。
-        mOutputFluids = new FluidStack[] { output };
+        if (amount <= Integer.MAX_VALUE) {
+            // 单个 FluidStack 可表示时沿用 GT 原生周期：统计、GUI、WAILA 与 GT 存档均读取这同一笔周期产量。
+            mOutputFluids = new FluidStack[] { new FluidStack(fluid, (int) amount) };
+        } else {
+            // 超过 int 上限：GT 只记能耗，整周期产量由控制器自管，完工后分片交付并补记流体。
+            mOutputFluids = null;
+            outputs.start(new FluidStack(fluid, 1), amount);
+        }
         // EUt 按有效电压档收 1A（GTValues.V 表，LV=32 至 UHV=2097152，更高档顺延）。
         mEUt = (int) -GTValues.V[energyTier];
         mMaxProgresstime = CYCLE_TICKS;
@@ -383,7 +414,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return SimpleCheckRecipeResult.ofSuccess("vmd_drilling");
     }
 
-    /** 以 long 计算完整周期产量，在构造 GT 原生输出时精确转换。 */
+    /** 以 long 计算完整周期产量；不超过 int 上限时才转换为 GT 原生输出。 */
     protected long computeOutputAmount(int energyTier, int drillRung) {
         return DrillProduction.fluidAmount(getMachineRung(), energyTier, drillRung);
     }
@@ -442,7 +473,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
                             .translateToLocalFormatted("vmd.gui.fluid", resolveFluidDisplayName(displayFluidKey)))
                     .setTextAlignment(Alignment.CenterLeft)
                     .setDefaultColor(COLOR_TEXT_WHITE.get()))
-            .widget(new FakeSyncWidget.StringSyncer(() -> displayFluidKey, val -> displayFluidKey = val));
+            .widget(new FakeSyncWidget.StringSyncer(this::fluidDisplayKey, val -> displayFluidKey = val));
         screenElements
             .widget(
                 TextWidget
@@ -464,6 +495,18 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
             return getBaseMetaTileEntity().getWorld().provider.getDimensionName();
         }
         return StatCollector.translateToLocal("vmd.gui.planet.unknown");
+    }
+
+    /**
+     * 流体行的同步源。displayFluidKey 不入存档，自管周期在重载后没有原生输出可读，
+     * 此时回退到在制流体的注册名，避免流体行误显示为"无"。
+     */
+    private String fluidDisplayKey() {
+        if (!displayFluidKey.isEmpty()) return displayFluidKey;
+        final DrillFluidOutput inFlight = outputs.inFlight();
+        return inFlight == null ? ""
+            : inFlight.fluidType()
+                .getUnlocalizedName();
     }
 
     /** 流体行：本周期由编程电路选定的流体本地化名称；机器尚未运行时显示"无"。 */

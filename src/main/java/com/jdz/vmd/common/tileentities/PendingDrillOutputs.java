@@ -40,6 +40,12 @@ final class PendingDrillOutputs {
         return inFlight != null;
     }
 
+    /** 只读查看在制产物，供流体显示回退与终端同步使用；无在制时为 null。 */
+    @Nullable
+    DrillFluidOutput inFlight() {
+        return inFlight;
+    }
+
     /** 仅在制转待排的瞬间交出一次完整产量供统计，重试和读回待排队列不会再次触发。 */
     @Nullable
     DrillFluidOutput finish(boolean protect) {

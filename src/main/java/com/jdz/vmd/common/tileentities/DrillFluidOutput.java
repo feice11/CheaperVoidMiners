@@ -7,6 +7,7 @@ import java.util.List;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 
 import org.apache.logging.log4j.LogManager;
@@ -45,6 +46,16 @@ final class DrillFluidOutput {
     /** 整周期可能超过单仓上限；只要求真实仓能接收 1 mB。 */
     static boolean hasSpace(FluidStack fluid, List<IOutputHatch> hatches) {
         return deliver(new FluidStack(fluid, 1), hatches, DrillMEDelivery.PROBE) == 1;
+    }
+
+    /** 开工检查只关心流体种类：自管 long 周期无法先构造整周期栈，与气体钻机同样以 1 mB 探测。 */
+    static boolean hasSpace(Fluid fluid, List<IOutputHatch> hatches) {
+        return hasSpace(new FluidStack(fluid, 1), hatches);
+    }
+
+    /** 在制流体的种类，供显示与统计回退；有效 FluidStack 的流体均已注册，不为 null。 */
+    Fluid fluidType() {
+        return fluid.getFluid();
     }
 
     boolean drain(List<IOutputHatch> hatches) {
