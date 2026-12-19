@@ -37,6 +37,10 @@ vmd.gui.drill=钻头（原始倍率）：%s
 vmd.gui.planet.unknown=未知
 vmd.gui.drill.none=无
 vmd.gui.pending_output=待排余量：%s mB
+vmd.gui.recipe_cycle_amount=每周期产量：%s L
+vmd.gui.recipe_rate=配方速率：%s L/s
+vmd.gui.recipe_rate_summary=%s L  配方速率 %s
+vmd.gui.recipe_rate_drain_wait=待排余量清空后才开始下一周期，排放等待会降低持续产速。
 
 # 物品归属行
 vmd.credit.added_by=由 %s 添加

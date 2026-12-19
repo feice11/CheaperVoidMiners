@@ -37,6 +37,10 @@ vmd.gui.drill=Drill (raw bonus): %s
 vmd.gui.planet.unknown=Unknown
 vmd.gui.drill.none=None
 vmd.gui.pending_output=Pending output: %s mB
+vmd.gui.recipe_cycle_amount=Per cycle: %s L
+vmd.gui.recipe_rate=Recipe rate: %s L/s
+vmd.gui.recipe_rate_summary=%s L  Recipe rate %s
+vmd.gui.recipe_rate_drain_wait=The next cycle waits until pending output clears. This wait reduces sustained throughput.
 
 # Tooltip ownership line
 vmd.credit.added_by=Added by %s

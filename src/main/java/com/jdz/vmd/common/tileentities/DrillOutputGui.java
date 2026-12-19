@@ -125,8 +125,10 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
     /** 周期进行中才有有意义的速率；GT 的速率格式化不支持 0 tick。 */
     private static boolean isSelfManagedCycle(StringSyncValue fluidName, LongSyncValue amount,
         IntSyncValue cycleTicks) {
+        String name = fluidName.getStringValue();
         return amount.getLongValue() > Integer.MAX_VALUE && cycleTicks.getIntValue() > 0
-            && FluidRegistry.isFluidRegistered(fluidName.getStringValue());
+            && name != null
+            && FluidRegistry.isFluidRegistered(name);
     }
 
     /** 与 GT 配方信息行一致：14×14 图标，不显示数量，终端背景。 */
@@ -140,10 +142,10 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
             .marginRight(2);
     }
 
-    /** 与 GT 配方信息行一致：流体名 + 缩写产量与速率，悬停显示完整速率。 */
+    /** 流体名与缩写配方产速，悬停显示完整周期产量、每秒速率和排放等待。 */
     private static IWidget createHoverableTextForFluid(StringSyncValue fluidName, LongSyncValue amount,
         IntSyncValue cycleTicks) {
-        return Flow.column()
+        var column = Flow.column()
             .coverChildren(0)
             .crossAxisAlignment(Alignment.CrossAxis.START)
             .child(
@@ -157,25 +159,35 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
                         .height(DISPLAY_ROW_RATE_HEIGHT)
                         .scale(0.6f)
                         .textAlign(Alignment.CenterLeft))
-            .tooltip(t -> {
-                // 悬停时周期已结束或流体未注册则不显示，避免 0 tick 进入 GT 的速率格式化。
+            .tooltipDynamic(t -> {
                 if (!isSelfManagedCycle(fluidName, amount, cycleTicks)) return;
+                long cycleAmount = amount.getLongValue();
+                double perSecond = cycleAmount * 20.0 / cycleTicks.getIntValue();
+                t.addLine(EnumChatFormatting.AQUA + fluidDisplayName(fluidName));
                 t.addLine(
-                    EnumChatFormatting.AQUA + fluidDisplayName(fluidName)
-                        + "\n"
-                        + GTUtility.appendRate(true, amount.getLongValue(), false, cycleTicks.getIntValue()));
+                    StatCollector.translateToLocalFormatted("vmd.gui.recipe_cycle_amount", formatNumber(cycleAmount)));
+                t.addLine(StatCollector.translateToLocalFormatted("vmd.gui.recipe_rate", formatNumber(perSecond)));
+                t.add(StatCollector.translateToLocal("vmd.gui.recipe_rate_drain_wait"));
             });
+        fluidName.setChangeListener(column::markTooltipDirty);
+        amount.setChangeListener(column::markTooltipDirty);
+        cycleTicks.setChangeListener(column::markTooltipDirty);
+        return column;
     }
 
     private static String fluidAmountTextLine(long amount, int cycleTicks) {
-        return StatCollector
-            .translateToLocalFormatted("GT5U.gui.text.fluid_amount_display", "", GTUtility.formatShortenedLong(amount))
-            + GTUtility.appendRate(true, amount, true, cycleTicks);
+        if (amount <= 0 || cycleTicks <= 0) return "";
+        return StatCollector.translateToLocalFormatted(
+            "vmd.gui.recipe_rate_summary",
+            GTUtility.formatShortenedLong(amount),
+            GTUtility.appendRate(true, amount, true, cycleTicks)
+                .trim());
     }
 
     /** 客户端按同步的注册名还原 1 mB 展示栈；未注册流体返回 null，此时整行已隐藏。 */
     @Nullable
     private static FluidStack displayStack(String fluidName) {
+        if (fluidName == null) return null;
         Fluid fluid = FluidRegistry.getFluid(fluidName);
         return fluid == null ? null : new FluidStack(fluid, 1);
     }
