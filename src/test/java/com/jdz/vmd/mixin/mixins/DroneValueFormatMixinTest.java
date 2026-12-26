@@ -4,12 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-
 import org.junit.Test;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.jdz.vmd.mixin.DroneValueFormat;
 
 import gregtech.common.gui.modularui.multiblock.dronecentre.DroneCentreGuiUtil;
 import gregtech.common.tileentities.machines.multi.drone.production.StatsBundle;
@@ -20,7 +18,6 @@ public class DroneValueFormatMixinTest {
     private static final long MAX_DRILL_CYCLE = 35_184_372_088_832_000L;
     /** V 型 @ MAX 装无尽钻头后，同一流体累计 29 批的产量。 */
     private static final long TWENTY_NINE_MAX_CYCLES = 1_020_346_790_576_128_000L;
-    private static final String HANDLER = "vmd$formatExaValues";
 
     @Test
     public void targetGregTechFormatterOverflowsOnBothBoundaryValues() {
@@ -50,38 +47,34 @@ public class DroneValueFormatMixinTest {
     }
 
     @Test
+    public void pRangeValuesStayWithGregTech() {
+        // 都在 P 档内（指数 5），GT 自己能格式化，不应被接管。
+        assertEquals("1.0P", gregTech(999_999_999_999_999L));
+        assertEquals("35.2P", gregTech(MAX_DRILL_CYCLE));
+        assertEquals("999P", gregTech(998_999_999_999_999_999L));
+    }
+
+    @Test
     public void valuesGregTechCanFormatAreLeftUnchanged() {
-        long[] values = { Long.MIN_VALUE, 0, 999, 1000, 1500, 123_456_789, MAX_DRILL_CYCLE, 998_999_999_999_999_999L };
+        assertLeftUnchanged(Long.MIN_VALUE, 0, 999, 1000, 1500, 123_456_789);
+        assertLeftUnchanged(999_999_999_999_999L, MAX_DRILL_CYCLE, 998_999_999_999_999_999L);
+    }
+
+    private static void assertLeftUnchanged(long... values) {
         for (long value : values) {
-            assertFalse(String.valueOf(value), inject(value).isCancelled());
+            assertFalse(String.valueOf(value), DroneValueFormat.exceedsGtUnits(value));
             assertEquals(gregTech(value), format(value));
         }
     }
 
-    /** JUnit 不加载 Mixin 转换器，先运行注入回调，未取消时再走 GT 原方法。 */
+    /** 与 DroneValueFormatMixin 的注入逻辑相同：越界时用 E 档，否则走 GT 原方法。 */
     private static String format(long value) {
-        CallbackInfoReturnable<String> callback = inject(value);
-        return callback.isCancelled() ? callback.getReturnValue() : gregTech(value);
+        return DroneValueFormat.exceedsGtUnits(value) ? DroneValueFormat.formatExa(value) : gregTech(value);
     }
 
     /** 目标版本 GT 的原方法。 */
     private static String gregTech(long value) {
         return DroneCentreGuiUtil.formatValueWithUnits(value);
-    }
-
-    private static CallbackInfoReturnable<String> inject(long value) {
-        CallbackInfoReturnable<String> callback = new CallbackInfoReturnable<>("formatValueWithUnits", true);
-        try {
-            Class<?> callbackType = CallbackInfoReturnable.class;
-            Method handler = DroneValueFormatMixin.class.getDeclaredMethod(HANDLER, long.class, callbackType);
-            handler.setAccessible(true);
-            handler.invoke(null, value, callback);
-        } catch (InvocationTargetException e) {
-            throw new AssertionError(e.getCause());
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
-        }
-        return callback;
     }
 
     /** 流体合并走本 PR 的饱和逻辑。 */
