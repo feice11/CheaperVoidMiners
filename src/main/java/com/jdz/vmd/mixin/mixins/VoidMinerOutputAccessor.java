@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 import bwcrossmod.galacticgreg.MTEVoidMinerBase;
 
-/** 供 EX 交付读取 GT 虚空矿机的运行状态，沿用开工时的维度检查和气体消耗结果。 */
+/** 供 EX 读写 GT 虚空矿机的私有运行状态并调用其耗气、抽矿方法。只暴露入口，不改变任何矿机的行为。 */
 @Mixin(value = MTEVoidMinerBase.class, remap = false)
 public interface VoidMinerOutputAccessor {
 
@@ -16,9 +16,17 @@ public interface VoidMinerOutputAccessor {
     @Accessor("totalWeight")
     float getVmdTotalWeight();
 
+    /** EX 换表后同步总权重。 */
+    @Accessor("totalWeight")
+    void setVmdTotalWeight(float totalWeight);
+
     /** 是否允许在生效的维度矿表抽矿。 */
     @Accessor("canVoidMine")
     boolean isVmdMiningAllowed();
+
+    /** EX 换表后同步是否允许抽矿。 */
+    @Accessor("canVoidMine")
+    void setVmdMiningAllowed(boolean allowed);
 
     /** GT 按实际消耗的气体和机器等级计算的单次产量。 */
     @Accessor("multiplier")

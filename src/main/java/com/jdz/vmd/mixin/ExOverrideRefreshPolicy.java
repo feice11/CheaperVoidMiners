@@ -6,7 +6,7 @@ import java.util.Objects;
  * EX 维度覆写刷新的状态机决策器：槽位空窗去抖与解析失败节流重试。
  *
  * <p>
- * 动机：{@code VMDVoidMinerBaseMixin} 原实现把"解析失败"当作"已处理"（记录 marker 后本会话永不重试），
+ * 动机：早期实现把"解析失败"当作"已处理"（记录 marker 后本会话永不重试），
  * 且槽位空窗（取出/替换维度方块的中间 tick）被当作"确认移除覆写"立即换表，两者共同造成换星球后
  * 过滤表停留/回退到错误矿表且会话内无法恢复。本类把瞬态与失败从"终态"改为"待重试态"：
  * </p>
@@ -87,7 +87,7 @@ public final class ExOverrideRefreshPolicy {
      * 依据当前输入与内部状态给出本次 refresh 的动作。
      *
      * @param filterAbsent 是否尚未完成首次维度解析；此时必须立即解析
-     * @param activeMarker 最后一次成功解析并生效的 marker（{@code vmd$exMarker}），确认移除后为 null；
+     * @param activeMarker 最后一次成功解析并生效的 marker（{@code MTEVoidMinerEXBase#activeMarker}），确认移除后为 null；
      *                     失败期间保持旧值
      * @param marker       本次读取到的槽位 marker（null=槽位无维度方块，""=读取异常，其余为缩写）
      * @param nowTick      当前世界 tick，用于去抖与节流计时

@@ -98,17 +98,14 @@ public final class VoidOreTableHelper {
      * <ul>
      * <li>服务器启动事件（{@code serverStarting}）：服务端（单人/集成服/专服）主路径，先于任何 tick，
      * 两个边界天然满足，语义不变。</li>
-     * <li>虚空矿机 mixin 的 {@code onFirstTick} 注入（见
-     * {@code VMDVoidMinerBaseMixin#vmd$onFirstTick}）：客户端连远程服的唯一入口——客户端进程不触发
+     * <li>客户端世界加载事件（{@code ClientProxy#onWorldLoad}）：客户端连远程服的唯一入口——客户端进程不触发
      * FMLServerStartingEvent，但本 mod 双端 required，客户端同样有 BartWorks，其 FMLLoadCompleteEvent
-     * （早于任何 tick）已生成掉表，首个 tick 时追加必然成功，且先于客户端首次
-     * {@code isDistributionCached} 缓存（recalculateDropMap 与 GUI 弹窗路径均晚于首个 tick），
-     * 客户端 GUI 过滤弹窗因此包含贫矿独立按钮；服务端场景该调用点命中幂等标志静默跳过。</li>
+     * 已生成掉表。世界加载早于任何机器的首个 tick，因此也先于客户端首次 {@code isDistributionCached} 缓存，
+     * GT 过滤弹窗的行与服务端一致；单人世界该调用点命中幂等标志静默跳过。</li>
      * </ul>
-     * 类加载时点：mixin 路径使本类首次加载提前到运行期（游戏内首个 tick），不在 initializeMods/
-     * loadComplete 时段（见 {@code CommonProxy#serverStarting} 注释记录的 RFB 类加载禁区），
-     * 约束不适用。追加只做一次，普通静态标志即可：serverStarting 与各机器 onFirstTick 均在
-     * 同一主线程串行执行，无跨线程可见性问题。
+     * 类加载时点：两个调用点都在进入世界时，不在 initializeMods/loadComplete 时段（见
+     * {@code CommonProxy#serverStarting} 注释记录的 RFB 类加载禁区），约束不适用。追加只做一次，
+     * 单人世界的客户端世界在服务器启动完成后才加载，普通静态标志即可。
      */
     public static void appendPoorOresToVoidMinerDropMaps() {
         if (appendedToVoidMinerDropMaps) return;

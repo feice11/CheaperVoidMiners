@@ -1,10 +1,31 @@
 package com.jdz.vmd;
 
-import com.jdz.vmd.common.loaders.GtLangOverrideWriter;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.WorldEvent;
 
+import com.jdz.vmd.common.loaders.GtLangOverrideWriter;
+import com.jdz.vmd.common.tileentities.VoidOreTableHelper;
+
+import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 
 public class ClientProxy extends CommonProxy {
+
+    @Override
+    public void init(FMLInitializationEvent event) {
+        super.init(event);
+        MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    /**
+     * 客户端连远程服时没有 serverStarting，进入世界时补上贫矿，使两端 GT 过滤面板的行数和顺序一致。
+     * 此时矿表已在 loadComplete 生成，且早于任何矿机的首 tick。单人世界已由 serverStarting 追加，不会重复。
+     */
+    @SubscribeEvent
+    public void onWorldLoad(WorldEvent.Load event) {
+        if (event.world.isRemote) VoidOreTableHelper.appendPoorOresToVoidMinerDropMaps();
+    }
 
     @Override
     public void postInit(FMLPostInitializationEvent event) {
