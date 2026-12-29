@@ -17,8 +17,8 @@ vmd.mbtt.info.2=Use a Dimension Display block in the controller slot; leave empt
 vmd.mbtt.info.3=Set a circuit in the input bus to 1..N to select the Nth fluid for this dimension (see NEI). Missing, zero or out-of-range settings prevent startup.
 vmd.mbtt.info.4=Every 100 ticks, output is 1000 mB × 4^rank × voltage bonus × drill bonus. Round down only at the end. Models I–V have ranks 0–4. Effective tier t runs from LV (1) to MAX (14).
 vmd.mbtt.info.5=Only the best drill head in the input bus counts. Raw bonus: None ×1, Iron ×2, Steel ×4, Titanium ×8, Naquadah ×16, Infinity ×32. Each successful start has a 0.1% chance to consume one.
-vmd.mbtt.info.6=Models I–IV get ×2/×4/×8 at LV/MV/HV. Each tier above HV multiplies the bonus by 1.5 for I–III (cap ×512) or 1.75 for IV (cap ×1024). Model V gets 2.5^t with no extra cap.
-vmd.mbtt.info.7=At full efficiency, all models draw 2A at the effective tier (LV to MAX). Sum amps at each voltage. 1A drops one tier, 2–7A stays level, 8–31A adds one tier and 32A or more adds two.
+vmd.mbtt.info.6=Models I–IV get ×2/×4/×8 at LV/MV/HV. Each tier above HV multiplies the bonus by 1.5 for I–III (cap ×512) or 1.75 for IV (cap ×1024, runs at UMV at most). Model V gets 2.5^t with no extra cap.
+vmd.mbtt.info.7=At full efficiency, all models draw 2A at the effective tier's practical voltage (LV to MAX). Sum amps at each voltage. 2–7A stays level, 8–31A adds one tier and 32A or more adds two. Maintenance issues raise the draw and can lower the tier.
 vmd.mbtt.info.8=Cycles above 2,147,483,647 mB output up to 64 slices per tick. Overflow is voided by default. With protection, 1 mB of space allows startup. Excess survives reloads and must drain before the next run.
 vmd.mbtt.structure.front_bottom_center=Controller, front bottom center
 vmd.mbtt.structure.center_shaft_frame=Frame Blocks (shaft above the controller)
@@ -107,7 +107,7 @@ vmd.miner.selection.invalid=Invalid circuit configuration
 
 # Void Miner EX tooltip
 vmd.ex.machine_type=Miner
-vmd.ex.eu=Requires %s or higher. Uses 2A at the effective tier at full efficiency. The tier, round count and gas bonus are fixed at startup and saved across reloads.
+vmd.ex.eu=Requires %s or higher. Uses 2A at the effective tier's practical voltage at full efficiency. Maintenance issues can lower the tier. The tier, round count and gas bonus are fixed at startup and saved across reloads.
 vmd.ex.gas.intro=Optional noble gas boost: §b%s L/s§7 by default. When the GTNL tweak is enabled and handles gas use, each successful boost costs §b20 L§7, once per run or batch.
 vmd.ex.gas.neon=Neon
 vmd.ex.gas.krypton=Krypton

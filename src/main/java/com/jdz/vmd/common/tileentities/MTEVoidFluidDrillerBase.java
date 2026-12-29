@@ -75,7 +75,7 @@ import gtneioreplugin.util.DimensionHelper;
 
 /**
  * Void Fluid Driller（虚空流体钻机）基类：多方块控制器，无需钻井管道、不耗尽区块矿脉，
- * 五型均按有效电压档满效率 2A 从 GT 地下流体表抽取已配置维度的流体
+ * 五型均按有效档实用电压满效率 2A 从 GT 地下流体表抽取已配置维度的流体
  * （对比原版 {@code MTEOilDrillBase}）。
  * 结构为 {@code MTEDrillerBase} 的 1:1 复刻（3x3x7）；星球/流体/钻头选择见 {@link #createTooltip()}。
  *
@@ -191,8 +191,8 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     public void checkMachine(IGregTechTileEntity aBaseMetaTileEntity, ItemStack aStack, List<StructureError> errors) {
         if (!checkPiece(STRUCTURE_PIECE_MAIN, 1, 6, 0, errors)) return;
         checkHatches(errors);
-        // 最低要求为有效 LV 2A，单独的 LV 1A 仓折档后不足以开工。
-        if (getMaxEnergyHatchTier() < LV) {
+        // 最低要求为有效 LV 2A，一个普通 LV 仓（2A）即可满足。维护损耗只在开工时计入，不影响成型。
+        if (getMaxEnergyHatchTier(ExMinerPower.FULL_EFFICIENCY) < LV) {
             errors.add(StructureErrors.energyHatchTierTooLow(LV));
         }
     }
@@ -247,6 +247,14 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     }
 
     // ==== 配方逻辑 ====
+
+    /** GT 修好维护问题时不会重查配方。因维护损耗而供电不足的机器须在此恢复开工。 */
+    @Override
+    public void checkMaintenance() {
+        final int repaired = getRepairStatus();
+        super.checkMaintenance();
+        if (getRepairStatus() > repaired) scheduleRecipeCheckImmediate();
+    }
 
     @Override
     public void saveNBTData(NBTTagCompound tag) {
@@ -327,9 +335,10 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
             return SimpleCheckRecipeResult.ofFailure("vmd_output_full");
         }
         // 每次检查只取一次快照，避免结构校验后能源仓失效导致负下标或产量与耗电档位不一致。
-        final int energyTier = getMaxEnergyHatchTier();
+        final int efficiency = getCurrentEfficiency(null);
+        final int energyTier = DrillProduction.usefulTier(getMachineRung(), getMaxEnergyHatchTier(efficiency));
         if (!DrillProduction.hasPowerTier(energyTier)) {
-            return CheckRecipeResultRegistry.insufficientPower(-VoidFluidDrillerPower.signedEuPerTick(LV));
+            return CheckRecipeResultRegistry.insufficientPower(ExMinerPower.requiredEuPerTick(LV, efficiency));
         }
         final GTUODimension dimension = resolveTargetDimension();
         final List<GTUOFluid> candidates = VoidFluidTableHelper.getFluidCandidates(dimension);
@@ -366,10 +375,10 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
             mOutputFluids = null;
             outputs.start(new FluidStack(fluid, 1), amount);
         }
-        // 负值表示耗电。MAX 2A 为 4,294,967,280 EU/t，必须全程使用 long。
+        // 负值表示耗电。MAX 2A 为 4,026,531,824 EU/t，必须全程使用 long。
         lEUt = VoidFluidDrillerPower.signedEuPerTick(energyTier);
         mMaxProgresstime = CYCLE_TICKS;
-        mEfficiency = getCurrentEfficiency(null);
+        mEfficiency = efficiency;
         mEfficiencyIncrease = 10000;
 
         final String selectedDimensionAbbr = resolveDisplayedAbbr(dimension);
@@ -399,8 +408,8 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     // ==== 维度、流体、能源仓与钻头的解析辅助 ====
 
     /** 有效电压档：普通仓与异构仓统一折算，无有效仓 -1（见 {@link EnergyHatchTiers}）；产量电压项与耗电均消费本档。 */
-    private int getMaxEnergyHatchTier() {
-        return EnergyHatchTiers.effectiveTier(mEnergyHatches, mExoticEnergyHatches);
+    private int getMaxEnergyHatchTier(int efficiency) {
+        return EnergyHatchTiers.effectiveTier(mEnergyHatches, mExoticEnergyHatches, efficiency);
     }
 
     /** 机器档位：本机 {@link #getMinTier()} 在 {@link #TIER_LADDER} 中的位置（LV=0..UV=4）。 */

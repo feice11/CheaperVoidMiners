@@ -3,6 +3,7 @@ package com.jdz.vmd.common.tileentities;
 import static gregtech.api.enums.VoltageIndex.HV;
 import static gregtech.api.enums.VoltageIndex.LV;
 import static gregtech.api.enums.VoltageIndex.MAX;
+import static gregtech.api.enums.VoltageIndex.UMV;
 
 import com.jdz.vmd.mixin.mixins.DrillProductionRecordInvoker;
 
@@ -21,6 +22,11 @@ final class DrillProduction {
     /** 仅有效供电档位才可索引电压表。 */
     static boolean hasPowerTier(int tier) {
         return tier >= LV && tier <= MAX;
+    }
+
+    /** IV 型的电压倍率到 UMV 已封顶，更高档只增加耗电，因此最高按 UMV 运行。 */
+    static int usefulTier(int machineRung, int energyTier) {
+        return machineRung == NAQUADAH_RUNG ? Math.min(energyTier, UMV) : energyTier;
     }
 
     /** 铁钻头起每阶翻倍，无钻头倍率为 1。 */
