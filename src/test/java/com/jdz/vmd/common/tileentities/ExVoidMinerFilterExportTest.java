@@ -8,6 +8,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -33,6 +36,7 @@ public class ExVoidMinerFilterExportTest {
     private final ExVoidMinerFilter filter = new ExVoidMinerFilter(
         1,
         ores,
+        null,
         stack -> stack.getTagCompound()
             .getString("group"),
         item -> item == small.item() ? 1 : 2);
@@ -169,6 +173,38 @@ public class ExVoidMinerFilterExportTest {
         NBTTagCompound stick = ExFilterData.copy("Moon", exported.serializeNBT(), true);
         assertSlots(stick.getCompoundTag("selected"), ores.length, 1, 3);
         assertSlots(ExFilterData.readSelection(stick, "Moon", null), 2, 0, 1);
+    }
+
+    /** 贫矿只在 EX 的矿表中。普通矿机按共用矿表的行显示，贫矿不能挤占这些槽位。 */
+    @Test
+    public void exportKeepsOrdinaryMinerSlotsAndPutsPoorOresAfterThem() {
+        ItemId[] shared = { stone, granite, tin };
+        ExVoidMinerFilter ex = new ExVoidMinerFilter(
+            1,
+            ores,
+            shared,
+            stack -> stack.getTagCompound()
+                .getString("group"),
+            item -> item == small.item() ? 1 : 2);
+        ItemStackHandler exported = ex.copySelection(compact(granite, small));
+        assertEquals(ores.length, exported.getSlots());
+        assertNull(exported.getStackInSlot(0));
+        assertStack(exported, 1, stone);
+        assertStack(exported, 2, granite);
+        assertStack(exported, 3, small);
+
+        View view = ex.view(ex.pasteSelection(compact(tin), compactCopy(exported)), false);
+        assertFalse(view.isSelected(0));
+        for (int row = 1; row < ores.length; row++) assertTrue(view.isSelected(row));
+    }
+
+    /** 与读取数据棒时相同，只保留非空槽。 */
+    private static ItemStackHandler compactCopy(ItemStackHandler source) {
+        List<ItemStack> stacks = new ArrayList<>();
+        for (int i = 0; i < source.getSlots(); i++) {
+            if (source.getStackInSlot(i) != null) stacks.add(source.getStackInSlot(i));
+        }
+        return new ItemStackHandler(stacks);
     }
 
     @Test

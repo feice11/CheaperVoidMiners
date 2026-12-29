@@ -37,9 +37,7 @@ import com.jdz.vmd.mixin.ExOverrideRefreshPolicy.Action;
 import com.jdz.vmd.mixin.mixins.VoidMinerOutputAccessor;
 
 import bwcrossmod.galacticgreg.MTEVoidMinerBase;
-import bwcrossmod.galacticgreg.VoidMinerUtility;
 import bwcrossmod.galacticgreg.VoidMinerUtility.DropMap;
-import cpw.mods.fml.common.Loader;
 import galacticgreg.api.ModDimensionDef;
 import galacticgreg.api.enums.DimensionDef;
 import gregtech.api.enums.GTValues;
@@ -65,6 +63,7 @@ import gtneioreplugin.util.DimensionHelper;
 /**
  * EX 虚空采矿机按机型独立抽矿，逐抽应用 GUI 过滤，整批合并后通过 GT 的 addOutputPartial 交付。
  * 控制器槽内的 GTNEI 维度显示方块可覆写矿表（移植自 Void-Miner-Tweak-Mod），只作用于本类，不改 GT 矿机。
+ * 矿表取自 {@link ExMinerTables}，含贫矿，与其他虚空矿机不共用。
  */
 public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extends MTEVoidMinerBase<T>
     implements IVoidMinerOverride {
@@ -72,10 +71,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     /** 报告无法读取的维度方块或损坏的过滤数据。 */
     private static final Logger LOG = LogManager.getLogger("CheaperVoidMiners");
 
-    /** 独立版 vmtweak 会改写包括 EX 在内的所有 GT 虚空矿机，它在场时 EX 的建表和面板也交给它。 */
-    private static final boolean BUILT_IN_OVERRIDE = !Loader.isModLoaded("vmtweak");
-
-    /** 内置覆写写入存档的维度缩写，{@link ExMinerCycle} 迁移旧档时也读取它。 */
+    /** 覆写写入存档的维度缩写，{@link ExMinerCycle} 迁移旧档时也读取它。 */
     private static final String LAST_OVERRIDE = "vmd$lastDimOverride";
 
     /** 惰性气体供给速率 L/s，复刻父类私有常量（不可直接访问）。 */
@@ -93,7 +89,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     /** 旧档的维度缩写需等世界和 GT 维度索引就绪后解析。 */
     private String legacyMarker = "";
 
-    /** 记录构建过滤索引时的矿表，第三方重算维度或从存档续跑时也能识别当前分布。 */
+    /** 记录构建过滤索引时的矿表，从存档续跑时也能识别当前分布。 */
     private ItemId[] indexedOres;
 
     /** 与索引一起提交的矿表注册名，不依赖机器所在世界是否存在 GT 维度定义。 */
@@ -281,12 +277,11 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
 
     /**
      * GT 首 tick 只为所在维度建表，维度可采但没有矿表时会空指针。EX 自行建表，不进入父类，
-     * 也就不受 GTNL 在同一入口换表清勾选的影响。
+     * 也就不受 GTNL 和独立版 vmtweak 在同一入口换表的影响。
      */
     @Override
     public void onFirstTick(IGregTechTileEntity tile) {
-        if (BUILT_IN_OVERRIDE) vmd$refreshExFilter();
-        else super.onFirstTick(tile);
+        vmd$refreshExFilter();
         if (tile.isServerSide() && mMaxProgresstime > 0) restoreCycleTable();
     }
 
@@ -303,7 +298,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
      */
     @Override
     public void vmd$refreshExFilter() {
-        if (!BUILT_IN_OVERRIDE || !getBaseMetaTileEntity().isServerSide()) return;
+        if (!getBaseMetaTileEntity().isServerSide()) return;
         final String marker = readExMarker();
         final long nowTick = getBaseMetaTileEntity().getWorld()
             .getTotalWorldTime();
@@ -320,7 +315,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         }
     }
 
-    /** 解析 GT 实际产出的矿表，面板和数据棒共享同一份索引和维度标识。 */
+    /** 解析 EX 实际产出的矿表，面板和数据棒共享同一份索引和维度标识。 */
     private void resolveDropMap(String marker, long nowTick) {
         final String target = marker == null ? null : DimensionHelper.ABBR_TO_INTERNAL.get(marker);
         if (target != null && tryApplyDropMap(target)) {
@@ -347,7 +342,6 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         final String actual = local != null && local.canBeVoidMined() ? local.getDimensionName() : null;
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
         dropMap = null;
-        extraDropMap = null;
         mining.setVmdTotalWeight(0);
         mining.setVmdMiningAllowed(actual != null);
         final boolean applied = actual != null && tryApplyDropMap(actual);
@@ -358,13 +352,11 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         commitTarget(applied ? actual : null);
     }
 
-    /** 仅有额外矿表的维度使用本地合并分布，不注册进 GT。 */
     private boolean tryApplyDropMap(String dimensionName) {
-        final DropMap base = ExMinerTables.resolve(dimensionName);
-        if (base == null) return false;
-        dropMap = base;
-        extraDropMap = VoidMinerUtility.extraDropsByDimName.get(dimensionName);
-        ((VoidMinerOutputAccessor) this).setVmdTotalWeight(base.getTotalWeight());
+        final DropMap table = ExMinerTables.resolve(dimensionName);
+        if (table == null) return false;
+        dropMap = table;
+        ((VoidMinerOutputAccessor) this).setVmdTotalWeight(table.getTotalWeight());
         return true;
     }
 
@@ -375,14 +367,14 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
 
     @Override
     public View vmd$getExFilterView() {
-        if (!BUILT_IN_OVERRIDE || !getBaseMetaTileEntity().isServerSide()) return View.EMPTY;
+        if (!getBaseMetaTileEntity().isServerSide()) return View.EMPTY;
         vmd$refreshExFilter();
         return getOreFilter().view(selected, blacklist);
     }
 
     @Override
     public void vmd$applyExFilterAction(long revision, int row, Operation operation) {
-        if (!BUILT_IN_OVERRIDE || !getBaseMetaTileEntity().isServerSide()) return;
+        if (!getBaseMetaTileEntity().isServerSide()) return;
         vmd$refreshExFilter();
         final ExVoidMinerFilter filter = getOreFilter();
         if (!filter.accepts(revision, row, operation)) {
@@ -445,10 +437,10 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             && Objects.equals(filterMarker, readExMarker());
     }
 
-    /** GT 左键会无条件覆盖数据棒，即使复制返回 null；内置路径仅在成功后写入。 */
+    /** GT 左键会无条件覆盖数据棒，即使复制返回 null；EX 仅在成功后写入。 */
     @Override
     public void onLeftclick(IGregTechTileEntity tile, EntityPlayer player) {
-        if (!BUILT_IN_OVERRIDE || !tile.isServerSide()) {
+        if (!tile.isServerSide()) {
             super.onLeftclick(tile, player);
             return;
         }
@@ -467,7 +459,6 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     /** 不进入 GTNL 的重建与清槽钩子，也不读取 GT 可能为空的实际世界定义。 */
     @Override
     public NBTTagCompound getCopiedData(EntityPlayer player) {
-        if (!BUILT_IN_OVERRIDE) return super.getCopiedData(player);
         if (!hasCurrentFilterTarget()) return null;
         return ExFilterData.copy(
             filterDimension,
@@ -479,7 +470,6 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     /** 只认可生效矿表及其对应的旧 GT 标识。完成解码和有效勾选校验后一次提交。 */
     @Override
     public boolean pasteCopiedData(EntityPlayer player, NBTTagCompound tag) {
-        if (!BUILT_IN_OVERRIDE) return super.pasteCopiedData(player, tag);
         if (!hasCurrentFilterTarget()) return false;
         ModDimensionDef target = DimensionDef.getDefByName(filterDimension);
         NBTTagCompound data = ExFilterData
@@ -501,41 +491,29 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return true;
     }
 
-    /** 独立 vmtweak 安装时沿用它的 GT 面板和 selected 存储。 */
     @Override
     protected MTEMultiBlockBaseGui<?> getGui() {
-        return BUILT_IN_OVERRIDE ? new ExVoidMinerGui(this) : super.getGui();
+        return new ExVoidMinerGui(this);
     }
 
-    /** 为内置 GUI 的新版本或外部模组切换后的矿表建立索引。 */
+    /** 为面板的新版本建立当前矿表的索引。 */
     public void indexOreFilter(String dimensionName, String marker) {
         filterDimension = dimensionName;
         filterMarker = marker;
         indexedOres = dropMap == null ? null : dropMap.getOres();
-        oreFilter = new ExVoidMinerFilter(++oreFilterRevision, indexedOres);
+        oreFilter = new ExVoidMinerFilter(++oreFilterRevision, indexedOres, ExMinerTables.sharedOres(dimensionName));
     }
 
-    /** 读取当前矿表的索引，也涵盖外部 GUI 管理矿表和读档后首次完工的情况。 */
+    /** 读取当前矿表的索引，也涵盖读档后首次完工的情况。 */
     public ExVoidMinerFilter getOreFilter() {
         final ItemId[] ores = dropMap == null ? null : dropMap.getOres();
         if (oreFilter == null || indexedOres != ores) indexOreFilter(null, null);
         return oreFilter;
     }
 
-    /** 只有内置路径持有准确的预览注册名；外置路径须在父类换表完成后按实例查找。 */
-    private String currentTableName() {
-        if (BUILT_IN_OVERRIDE && dropMap != null && indexedOres == dropMap.getOres() && filterDimension != null)
-            return filterDimension;
-        return ExMinerTables.registeredName(
-            VoidMinerUtility.dropMapsByDimName,
-            VoidMinerUtility.extraDropsByDimName,
-            dropMap,
-            extraDropMap);
-    }
-
     /** 旧档显式无覆写时锁定所在世界，不能误用读档时刚放入的维度方块。 */
     private String legacyTableName() {
-        if (legacyMarker.isEmpty()) return currentTableName();
+        if (legacyMarker.isEmpty()) return filterDimension;
         if ("None".equals(legacyMarker)) {
             ModDimensionDef actual = DimensionDef.getDefForWorld(getBaseMetaTileEntity().getWorld());
             return actual == null ? null : actual.getDimensionName();
@@ -547,7 +525,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return DimensionHelper.ABBR_TO_INTERNAL.get(DimensionHelper.ALL_DISPLAYED_NAMES.get(index));
     }
 
-    /** 开服时已注册贫矿。找不到已付费的表时保留批次，绝不改抽当前槽位的矿。 */
+    /** 找不到已付费的表时保留批次，绝不改抽当前槽位的矿。 */
     private boolean restoreCycleTable() {
         if (cycleDropMap != null) return true;
         long now = getBaseMetaTileEntity().getWorld()
@@ -576,12 +554,10 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         if (!getBaseMetaTileEntity().isServerSide()) return;
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
         final DropMap preview = dropMap;
-        final DropMap previewExtra = extraDropMap;
         final ExVoidMinerFilter filter = cycleDropMap == preview ? getOreFilter()
-            : new ExVoidMinerFilter(oreFilterRevision, cycleDropMap.getOres());
+            : new ExVoidMinerFilter(oreFilterRevision, cycleDropMap.getOres(), null);
         try {
             dropMap = cycleDropMap;
-            extraDropMap = VoidMinerUtility.extraDropsByDimName.get(cycle.dimension);
             final Set<ItemId> selections = filter.effectiveSelectionKeys(selected);
             ExMinerYield.distribute(
                 ExMinerYield.amount(cycle.multiplier, getMinTier(), cycle.tier),
@@ -592,7 +568,6 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
                 super::addOutputPartial);
         } finally {
             dropMap = preview;
-            extraDropMap = previewExtra;
         }
         recipesDone += cycle.additionalRecipes();
         updateSlots();
@@ -623,12 +598,12 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     @Override
     public void saveNBTData(NBTTagCompound tag) {
         super.saveNBTData(tag);
-        if (BUILT_IN_OVERRIDE) tag.setString(LAST_OVERRIDE, lastDimOverride);
+        tag.setString(LAST_OVERRIDE, lastDimOverride);
         tag.setLong("mEUt", -cycleBaseEuPerTick());
         (mMaxProgresstime > 0 ? cycle : ExMinerCycle.IDLE).save(tag);
     }
 
-    /** 独立 vmtweak 需要父类开工钩子刷新维度；内置 EX 则由自己的矿表策略独占刷新。 */
+    /** 不进入父类，EX 由自己的矿表策略独占刷新，不受其他模组在开工入口换表的影响。 */
     @Override
     public CheckRecipeResult checkProcessing() {
         setCycle(ExMinerCycle.IDLE);
@@ -638,19 +613,10 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         }
         final boolean batch = isBatchModeEnabled();
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
-        final long completed = recipesDone;
-        final CheckRecipeResult result = BUILT_IN_OVERRIDE ? startWithExFilter(mining) : super.checkProcessing();
+        final CheckRecipeResult result = startWithExFilter(mining);
         if (result.wasSuccessful()) {
-            // 外置 vmtweak 走 GT 父类，撤销它在开工时的预记，统一在实际完工后入账。
-            recipesDone = completed;
-            String dimension = currentTableName();
-            if (dimension == null) {
-                LOG.error("EX cannot start with an unregistered ore table");
-                mMaxProgresstime = 0;
-                return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("void_miner_no_ores");
-            }
             cycleDropMap = dropMap;
-            setCycle(ExMinerCycle.start(tier, batch, mining.getVmdOutputMultiplier(), dimension));
+            setCycle(ExMinerCycle.start(tier, batch, mining.getVmdOutputMultiplier(), filterDimension));
         }
         return result;
     }
@@ -668,7 +634,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             return SimpleCheckRecipeResult.ofFailurePersistOnShutdown(
                 mining.isVmdMiningAllowed() ? "void_miner_no_ores" : "void_miner_wrong_dim");
         }
-        if (!ExMinerTables.registered(filterDimension, dropMap, extraDropMap) || indexedOres != dropMap.getOres()) {
+        if (!ExMinerTables.registered(filterDimension, dropMap) || indexedOres != dropMap.getOres()) {
             LOG.error("EX preview table '{}' is no longer registered; refusing to consume gas", filterDimension);
             return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("void_miner_no_ores");
         }

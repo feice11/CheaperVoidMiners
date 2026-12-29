@@ -8,29 +8,46 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.Test;
 import org.spongepowered.asm.lib.ClassReader;
+import org.spongepowered.asm.lib.Handle;
 import org.spongepowered.asm.lib.Opcodes;
 import org.spongepowered.asm.lib.Type;
+import org.spongepowered.asm.lib.tree.AbstractInsnNode;
 import org.spongepowered.asm.lib.tree.AnnotationNode;
 import org.spongepowered.asm.lib.tree.ClassNode;
+import org.spongepowered.asm.lib.tree.InvokeDynamicInsnNode;
+import org.spongepowered.asm.lib.tree.MethodInsnNode;
+import org.spongepowered.asm.lib.tree.MethodNode;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-/** 维度覆写与过滤只属于本模组的 EX。GT 虚空矿机及其共用界面只允许访问器接口，防止再次影响原版和其他模组。 */
+/**
+ * 维度覆写、过滤和贫矿只属于本模组的 EX。GT 虚空矿机及其共用界面只允许访问器接口，共用矿表只允许读取，
+ * 防止再次影响原版和其他模组。
+ */
 public class VoidMinerMixinScopeTest {
 
     private static final List<String> SHARED_CLASSES = Arrays.asList(
         "bwcrossmod.galacticgreg.MTEVoidMinerBase",
         "gregtech.common.gui.modularui.multiblock.MTEVoidMinerBaseGui",
         "gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui");
+
+    private static final String DROP_TABLES = "bwcrossmod/galacticgreg/VoidMinerUtility";
 
     private static InputStream open(String path) {
         return VoidMinerMixinScopeTest.class.getClassLoader()
@@ -86,5 +103,44 @@ public class VoidMinerMixinScopeTest {
             }
         }
         assertEquals(Collections.singletonList("VoidMinerOutputAccessor"), minerMixins);
+    }
+
+    /** GT 往共用矿表加矿的入口都是 VoidMinerUtility 的静态方法；DropMap 的写入只允许出现在 EX 合并副本时。 */
+    @Test
+    public void sharedDropMapsAreNeverWritten() throws Exception {
+        Path classes = Paths.get(
+            ExOverrideRefreshPolicy.class.getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI());
+        List<Path> files;
+        try (Stream<Path> found = Files.walk(classes)) {
+            files = found.filter(
+                path -> path.toString()
+                    .endsWith(".class"))
+                .collect(Collectors.toList());
+        }
+        Set<String> dropMapWriters = new TreeSet<>();
+        for (Path file : files) {
+            ClassNode node = new ClassNode();
+            new ClassReader(Files.readAllBytes(file)).accept(node, ClassReader.SKIP_DEBUG);
+            for (MethodNode method : node.methods) {
+                for (AbstractInsnNode code = method.instructions.getFirst(); code != null; code = code.getNext()) {
+                    String called = null;
+                    if (code instanceof MethodInsnNode) {
+                        called = ((MethodInsnNode) code).owner + "." + ((MethodInsnNode) code).name;
+                    } else if (code instanceof InvokeDynamicInsnNode) {
+                        for (Object arg : ((InvokeDynamicInsnNode) code).bsmArgs) {
+                            if (arg instanceof Handle)
+                                called = ((Handle) arg).getOwner() + "." + ((Handle) arg).getName();
+                        }
+                    }
+                    if (called == null) continue;
+                    assertFalse(node.name + " -> " + called, called.startsWith(DROP_TABLES + ".add"));
+                    if (called.equals(DROP_TABLES + "$DropMap.addDrop")) dropMapWriters.add(node.name);
+                }
+            }
+        }
+        assertEquals(Collections.singleton("com/jdz/vmd/common/tileentities/ExMinerTables"), dropMapWriters);
     }
 }
