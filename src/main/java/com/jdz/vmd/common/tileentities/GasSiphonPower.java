@@ -13,9 +13,17 @@ import gregtech.api.enums.VoltageIndex;
 @Desugar
 public record GasSiphonPower(int voltageTier, long availableEuPerTick) {
 
-    /** 运行和 NEI 共用的基础耗电，取 GT 原配方耗电与 4A ZPM（524288 EU/t）中的较大值。 */
+    /** 满维护时的基础开工门槛，取 GT 原配方耗电与 4A ZPM（524288 EU/t）中的较大值。 */
     public static int baseEuPerTick(int depth, int planetTier) {
         return Math.max(calculateEUt(depth, planetTier), Math.toIntExact(4L * GTValues.V[VoltageIndex.ZPM]));
+    }
+
+    /**
+     * 运行和 NEI 共用的满维护耗电，按 GT 实用电压（VP，标称的 30/32）折算。
+     * 普通能源仓每个最多收 2A，按标称功率扣电时没有余量补线损，缓存耗尽后会断电停机。
+     */
+    public static long drawEuPerTick(long nominalEuPerTick) {
+        return nominalEuPerTick * 30 / 32;
     }
 
     /** 用最高有效输入电压查 GT 档位，各组按实际电压和工作安培合计功率。 */
@@ -46,7 +54,7 @@ public record GasSiphonPower(int voltageTier, long availableEuPerTick) {
         return voltageTier >= planetTier;
     }
 
-    /** 满维护时，无损超频需要四倍基础功率。按维护效率优先选择超频，其次基础模式，供电不足返回 0。 */
+    /** 满维护时，无损超频需要四倍基础功率。按维护效率优先选择超频，其次基础模式，返回标称功率，供电不足返回 0。 */
     long selectBaseEuPerTick(int baseEuPerTick, int efficiency) {
         final long overclockedEuPerTick = 4L * baseEuPerTick;
         if (availableEuPerTick >= actualEuPerTick(overclockedEuPerTick, efficiency)) return overclockedEuPerTick;
