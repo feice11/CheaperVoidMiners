@@ -107,17 +107,18 @@ vmd.miner.selection.invalid=无效电路配置
 
 # 虚空矿机 EX tooltip（多方块）
 vmd.ex.machine_type=采矿机
-vmd.ex.eu=最低有效档为 %s，满效率按有效档消耗 2A。开工锁定档位、抽矿次数和实际气体倍率，读档后沿用。
+vmd.ex.eu=最低有效档为 %s，满效率按有效档消耗 2A。开工锁定档位、轮数和实际气体倍率，读档后沿用。
 vmd.ex.gas.intro=可用惰性气体增产。默认耗气 §b%s L/s§7；GTNL 启用并实际接管耗气时，每次成功用气消耗 §b20 L§7，整批只扣一次。
 vmd.ex.gas.neon=氖气
 vmd.ex.gas.krypton=氪气
 vmd.ex.gas.xenon=氙气
 vmd.ex.gas.oganesson=鿫
-vmd.ex.output=默认基础产速：%s 个矿石/秒。每次抽矿最多 2,147,483,647 个，批量模式独立抽取 16 次。
+vmd.ex.output=默认基础产速：%s 个矿石/秒。每轮总量上限为 2,147,483,647 个，按抽数均分。
+vmd.ex.draws=每轮 %s 抽，每批 16 轮共 %s 抽。每抽独立随机选矿。
 vmd.ex.output.voltage=同电压合计 8A 升一档，32A 升两档。有效档每高于本机一档，产量 ×%s。
-vmd.ex.whitelist.item=只按过滤面板中的勾选项筛选。普通矿和小矿（贫矿）分开，同类矿物不限围岩。
+vmd.ex.whitelist.item=每抽只按过滤面板中的勾选项筛选。普通矿和小矿（贫矿）分开，同类矿物不限围岩。
 vmd.ex.whitelist.toggle=用螺丝刀切换白名单/黑名单。
-vmd.ex.blacklist.warn=当前矿表无有效勾选时，两种模式均保留全部矿石。被过滤的矿石将被 §c销毁§r。
+vmd.ex.blacklist.warn=当前矿表无有效勾选时，两种模式均保留全部矿石。被过滤的份额直接§c销毁§r，不重抽、不重新分配。
 vmd.ex.structure.casing=§63-8x§7 %s（底部机壳可换为仓体）
 vmd.ex.structure.frame=§615x§7 %s
 vmd.ex.structure.energy_hatch=任意基础机壳，最低 %s

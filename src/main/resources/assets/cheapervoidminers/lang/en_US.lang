@@ -107,17 +107,18 @@ vmd.miner.selection.invalid=Invalid circuit configuration
 
 # Void Miner EX tooltip
 vmd.ex.machine_type=Miner
-vmd.ex.eu=Requires %s or higher. Draws 2A at the effective tier at full efficiency. The tier, roll count and gas bonus are fixed at startup and saved across reloads.
+vmd.ex.eu=Requires %s or higher. Uses 2A at the effective tier at full efficiency. The tier, round count and gas bonus are fixed at startup and saved across reloads.
 vmd.ex.gas.intro=Optional noble gas boost: §b%s L/s§7 by default. When the GTNL tweak is enabled and handles gas use, each successful boost costs §b20 L§7, once per run or batch.
 vmd.ex.gas.neon=Neon
 vmd.ex.gas.krypton=Krypton
 vmd.ex.gas.xenon=Xenon
 vmd.ex.gas.oganesson=Oganesson
-vmd.ex.output=Default base rate: %s ores/s. Each roll is capped at 2,147,483,647 ores. A batch has 16 independent rolls.
+vmd.ex.output=Default base rate: %s ores/s. Each round splits up to 2,147,483,647 ores evenly across draws.
+vmd.ex.draws=%s independent random ore draws per round, %s per 16-round batch.
 vmd.ex.output.voltage=At the same voltage, 8A adds one tier and 32A adds two. Output: ×%s per effective tier above the machine tier.
-vmd.ex.whitelist.item=Only ore filter selections affect output. Regular and small (poor) ores of each material match separately across host rocks.
+vmd.ex.whitelist.item=Each draw uses only the filter panel selections. Regular and small (poor) ores of each material match separately across host rocks.
 vmd.ex.whitelist.toggle=Screwdriver toggles whitelist/blacklist.
-vmd.ex.blacklist.warn=If no ores in the current table are selected, both modes keep all ores. Rejected ores are §4VOIDED§r.
+vmd.ex.blacklist.warn=With no selections in the current table, both modes keep all ores. Rejected shares are §4VOIDED§r without redraw or redistribution.
 vmd.ex.structure.casing=§63-8x§7 %s (hatches can replace bottom casings)
 vmd.ex.structure.frame=§615x§7 %s
 vmd.ex.structure.energy_hatch=%s+, Any base casing

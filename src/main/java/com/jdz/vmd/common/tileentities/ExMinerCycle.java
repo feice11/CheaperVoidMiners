@@ -15,14 +15,14 @@ final class ExMinerCycle {
     private static final String MULTIPLIER = "vmd$exCycleMultiplier";
     private static final String DIMENSION = "vmd$exCycleDimension";
     private static final String COUNT_ON_FINISH = "vmd$exCycleCountOnFinish";
-    private static final int BATCH_ROLLS = 16;
+    static final int BATCH_ROLLS = 16;
     static final ExMinerCycle IDLE = new ExMinerCycle(-1, 0, 0, null, false);
 
     /** 2A 计费档；旧档缺失时由首次成功的结构校验补齐。 */
     final int tier;
-    /** 本周期独立抽矿次数。 */
+    /** 本周期的轮数，普通模式 1 轮，批量模式 16 轮。EX 各档每轮分别抽取 8、16、32 次。 */
     final int rolls;
-    /** GT 实际扣气后的单抽数量，已经包含机器 TIER_MULTIPLIER。 */
+    /** GT 实际扣气后的每轮原始总量，已包含机器 TIER_MULTIPLIER。ExMinerYield 计入 EX 倍率后再拆分到每次抽取。 */
     final int multiplier;
     /** 实际抽矿表的注册名；仅空闲和未迁移的旧档没有记录。 */
     final String dimension;
@@ -62,7 +62,7 @@ final class ExMinerCycle {
         if (dimension.isEmpty() && !hasRolls && explicitMarker(tag).isEmpty()) {
             dimension = tag.getString("vmTweak$activeDropMapDimension");
         }
-        // 早期 GTNL 取消了 GT 设置 batchMultiplier 的逻辑；写过抽数的中间版则已预记。
+        // 早期 GTNL 取消了 GT 设置 batchMultiplier 的逻辑；写入过轮数的中间版则已预记。
         boolean countOnFinish = tag.getBoolean(COUNT_ON_FINISH) || (!hasRolls && duration == 128);
         return new ExMinerCycle(tier, rolls, multiplier, dimension.isEmpty() ? null : dimension, countOnFinish);
     }
@@ -73,7 +73,7 @@ final class ExMinerCycle {
         return marker.isEmpty() ? tag.getString("vmtweak$lastDimOverride") : marker;
     }
 
-    /** 仅在没有锁定矿表时解析旧覆写；中间版已有抽数，GTNL 留存的请求和实际表均可能过期。 */
+    /** 仅在没有锁定矿表时解析旧覆写；中间版已记录轮数，GTNL 留存的请求和实际表均可能过期。 */
     static String legacyMarker(NBTTagCompound tag) {
         String marker = explicitMarker(tag);
         return marker.isEmpty() && !tag.hasKey(ROLLS) ? tag.getString("mLastDimensionOverride") : marker;

@@ -59,7 +59,7 @@ import gtneioreplugin.plugin.item.ItemDimensionDisplay;
 import gtneioreplugin.util.DimensionHelper;
 
 /**
- * EX 虚空采矿机以 GUI 勾选过滤完工产物，逐堆通过 addOutputPartial 交付并叠加产量倍率。
+ * EX 虚空采矿机按机型独立抽矿，逐抽应用 GUI 过滤，整批合并后通过 GT 的 addOutputPartial 交付。
  */
 public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extends MTEVoidMinerBase<T> {
 
@@ -155,6 +155,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     @Override
     protected MultiblockTooltipBuilder createTooltip() {
         final MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
+        final int draws = ExMinerYield.drawsPerRound(TIER_MULTIPLIER);
         tt.addMachineType(StatCollector.translateToLocal("vmd.ex.machine_type"))
             .addInfo(StatCollector.translateToLocalFormatted("vmd.ex.eu", VN[this.getMinTier()]))
             .addSupportMultiAmp()
@@ -170,6 +171,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
                 StatCollector.translateToLocalFormatted(
                     "vmd.ex.output",
                     2L * ExMinerYield.amount(TIER_MULTIPLIER, getMinTier(), getMinTier())))
+            .addInfo(StatCollector.translateToLocalFormatted("vmd.ex.draws", draws, ExMinerCycle.BATCH_ROLLS * draws))
             .addInfo(
                 StatCollector
                     .translateToLocalFormatted("vmd.ex.output.voltage", ExMinerYield.voltageBoost(getMinTier())))
@@ -433,29 +435,19 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             dropMap = cycleDropMap;
             extraDropMap = VoidMinerUtility.extraDropsByDimName.get(cycle.dimension);
             final Set<ItemId> selections = filter.effectiveSelectionKeys(selected);
-            for (int i = 0; i < cycle.rolls; i++) {
-                final ItemStack output = mining.invokeVmdNextOre();
-                if (output != null && filter.keepsOutput(selections, blacklist, output)) {
-                    output.stackSize = cycle.multiplier;
-                    addOutputPartial(output);
-                }
-            }
+            ExMinerYield.distribute(
+                ExMinerYield.amount(cycle.multiplier, getMinTier(), cycle.tier),
+                cycle.rolls,
+                ExMinerYield.drawsPerRound(TIER_MULTIPLIER),
+                mining::invokeVmdNextOre,
+                ore -> filter.keepsOutput(selections, blacklist, ore),
+                super::addOutputPartial);
         } finally {
             dropMap = preview;
             extraDropMap = previewExtra;
         }
         recipesDone += cycle.additionalRecipes();
         updateSlots();
-    }
-
-    /** EX 产量倍率生效点：完工逐堆调到这里叠倍率；独立 vmtweak 路径同样生效。 */
-    @Override
-    public void addOutputPartial(ItemStack stack) {
-        if (stack != null) {
-            int tier = mMaxProgresstime > 0 && cycle.tier >= 0 ? cycle.tier : getMaxEnergyHatchTier();
-            stack.stackSize = ExMinerYield.amount(stack.stackSize, getMinTier(), tier);
-        }
-        super.addOutputPartial(stack);
     }
 
     /** GT 只在 mOutputItems 非 null 时写标签且不清旧标签；EX 交付走 addOutputPartial，恒清空防旧档幽灵产物行。 */
