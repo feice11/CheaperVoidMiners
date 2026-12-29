@@ -1,7 +1,6 @@
 package com.jdz.vmd.common.loaders;
 
 import static gregtech.api.enums.GTValues.RA;
-import static gtnhintergalactic.recipe.GasSiphonRecipes.calculateEUt;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,6 +15,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.jdz.vmd.api.recipe.VmdRecipeMaps;
+import com.jdz.vmd.common.tileentities.GasSiphonPower;
 import com.jdz.vmd.common.tileentities.MTESurfacePlanetaryGasSiphon;
 import com.jdz.vmd.common.tileentities.MTEVoidMinerWooden;
 import com.jdz.vmd.common.tileentities.PlanetaryGasTableHelper;
@@ -76,11 +76,11 @@ public final class VmdOutputRecipeLoader {
      * 保留 128/192/256 等超 64 数量显示——普通 {@code copyAmount} 会截断到 64；"不消耗"语义由
      * 机器 tooltip 描述行 {@code vmd.siphon.info.6} 承载）→ 输出 = 该气体按旧 9t 基准产速折算的
      * 单周期基础量（与机器共用 {@link MTESurfacePlanetaryGasSiphon#calculateBaseOutputAmount}，
-     * 机器实际产出在其上叠加 4^ 电压加成、钻头加成与无损超频）。
+     * 电压差每档翻倍，第 6 档起封顶 ×48，实际产出还需乘以钻头、无损超频和批量倍率）。
      * <p>
      * duration 取本机未计线圈加速的基准周期（{@link MTESurfacePlanetaryGasSiphon#BASE_PROCESS_TIME_TICKS}，
-     * 10 秒 = 200t）；EUt 取原版公式 {@code calculateEUt(depth, planetTier)}（gtnhintergalactic 静态方法，
-     * 机器运行期同款），与原版 Siphon NEI 面板（GasSiphonRecipeHandler）的 EUt 口径一致。
+     * 10 秒 = 200t）。NEI 与机器共用 {@link GasSiphonPower#baseEuPerTick}，展示 GT 原配方耗电与
+     * 4A ZPM 中的较大值，不计维护损耗和超频。
      * <p>
      * 注册时机为本 mod 的 postInit（GT5u 气体清单由 gtnhintergalactic 的 postInit 填充，本 mod
      * 声明 {@code after:gtnhintergalactic} 使其先于本 postInit），并在 GT-PostLoad 链
@@ -122,9 +122,9 @@ public final class VmdOutputRecipeLoader {
                         gas.depth * MTESurfacePlanetaryGasSiphon.MINING_PIPES_PER_DEPTH,
                         getMiningPipeStack()))
                 .fluidOutputs(new FluidStack(gas.fluid, (int) Math.min(baseOutputAmount, Integer.MAX_VALUE)))
-                // 未计线圈加速的基准周期（200t）与原版 EUt 公式。
+                // 展示未计线圈加速的基准周期（200t）和本机基础耗电。
                 .duration(MTESurfacePlanetaryGasSiphon.BASE_PROCESS_TIME_TICKS)
-                .eut(calculateEUt(gas.depth, gas.planetTier))
+                .eut(GasSiphonPower.baseEuPerTick(gas.depth, gas.planetTier))
                 .addTo(VmdRecipeMaps.surfaceGasSiphonRecipes);
         }
 

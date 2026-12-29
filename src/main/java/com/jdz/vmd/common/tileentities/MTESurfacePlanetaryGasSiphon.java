@@ -4,6 +4,7 @@ import static com.gtnewhorizon.structurelib.structure.StructureUtility.ofBlock;
 import static com.gtnewhorizon.structurelib.structure.StructureUtility.ofChain;
 import static com.gtnewhorizon.structurelib.structure.StructureUtility.onElementPass;
 import static gregtech.api.enums.HatchElement.Energy;
+import static gregtech.api.enums.HatchElement.ExoticEnergy;
 import static gregtech.api.enums.HatchElement.InputBus;
 import static gregtech.api.enums.HatchElement.Maintenance;
 import static gregtech.api.enums.HatchElement.OutputHatch;
@@ -11,13 +12,11 @@ import static gregtech.api.util.GTStructureUtility.activeCoils;
 import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 import static gregtech.api.util.GTStructureUtility.ofCoil;
 import static gregtech.api.util.GTStructureUtility.ofFrame;
-import static gtnhintergalactic.recipe.GasSiphonRecipes.calculateEUt;
 
 import java.util.List;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
@@ -51,8 +50,8 @@ import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.recipe.check.SimpleCheckRecipeResult;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
+import gregtech.api.structure.error.StructureErrors;
 import gregtech.api.util.GTModHandler;
-import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.common.misc.GTStructureChannels;
@@ -67,14 +66,16 @@ import gtnhintergalactic.client.IGTextures;
  * <ul>
  * <li>摆脱空间站限制——原版要求建在环绕气态行星的空间站轨道
  * （{@code checkProcessing} 校验 {@code IOrbitDimension}，失败即 no_space_station），
- * 本机删除该校验，任意维度的地表均可搭建；其余结构要求与原版 1:1（含 Heating Coil 层、
+ * 本机删除该校验，任意维度的地表均可搭建。保留原版结构主体（含 Heating Coil 层、
  * TungstenSteel 框架、Rebolted Rhodium Palladium 机壳与 Siphon 机壳数量下限）。</li>
  * <li>不做维度方块选择：原版按"所在轨道对应的行星 + Depth（1..4）"二维选择气体；本机把原版
  * 全部可抽气体汇总为一张全局表（{@link PlanetaryGasTableHelper}，按行星 Tier 升序拉平编号），
  * 编程电路 1..N 选第 N 项（钻机同款语义：未插电路、配置 0 或超范围 → 失败提示）。</li>
- * <li>产量电压公式：产量 = 本机每周期基础产量 × 4^max(0, 机器电压档 − 该气体行星 Tier)；
- * 机器电压档低于行星 Tier 的气体不可选（失败提示）。EU/t 仍按原版公式（Depth × 4^(行星Tier+2)）
- * 与原版无损超频规则运行，<b>不随 4^ 产量加成放大</b>。</li>
+ * <li>电压倍率 = min(48, 2^max(0, 机器电压档 − 该气体行星 Tier))，仅对电压加成封顶。
+ * 机器电压档取最高有效输入电压对应的档位，并须达到行星 Tier。基础耗电取 GT 原配方耗电与
+ * 4A ZPM 中的较大值（{@link GasSiphonPower#baseEuPerTick}）。</li>
+ * <li>至少安装一个普通或异构能源仓。合计所有能源仓的输入功率，按维护效率判断能否开工；
+ * 满维护时供电达到四倍基础耗电即可执行一次无损超频，产量翻倍，周期时长沿用线圈和批量规则。</li>
  * <li>钻头加成：与虚空流体钻机同款阶级制（铁×2/钢×4/钛×8/硅岩×16/无尽×32，取最高阶级），
  * 每周期启动成功 1% 概率消耗 1 个钻头（钻机为 0.1%，独立常量；判定/扣减共用
  * {@link DrillSelection}）。</li>
@@ -82,8 +83,8 @@ import gtnhintergalactic.client.IGTextures;
  * 未计线圈加速的基准周期为 200t（10 秒），每周期基础产量按旧基准 9t 的实际产速折算
  * （{@link #calculateBaseOutputAmount}）。加热线圈仍为必需，加速沿用原版速度曲线
  * （{@link #calculateProcessTimeTicks}）。
- * 其余机制与原版 1:1：Mining Pipes 需求（Depth × 64 根常备、不消耗）、无损超频（产量 ×2^oc、
- * EUt ×4^oc）。批量时长预算按 200/9 同比放大；完工气体独立保存并分片排出，输出保护下保留未接收的气体。
+ * Mining Pipes 需求沿用原版（Depth × 64 根常备、不消耗）。批量时长预算按 200/9 同比放大；
+ * 完工气体独立保存并分片排出，输出保护下保留未接收的气体。
  * 原版的轨道空间站 chunk loading（IChunkLoader + 焊接枪切换）随空间站限制一并移除——地表多方块随所在区块
  * 正常加载/暂停，GT 标准行为。
  */
@@ -98,7 +99,6 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     private static final int OFFSET_X = 6;
     private static final int OFFSET_Y = 7;
     private static final int OFFSET_Z = 5;
-    private static final double LOG4 = Math.log10(4);
 
     /**
      * 单位钻井深度的 Mining Pipes 常备量（原版 Siphon 1:1：Depth × 64，仅要求常备、不消耗）。
@@ -126,9 +126,9 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     private final PendingDrillOutputs outputs = new PendingDrillOutputs(IN_FLIGHT_GAS_KEY, PENDING_GAS_KEY);
 
     /**
-     * 结构定义与原版 1:1（逐字符复刻）：13×23×13，'B' = TungstenSteel 框架，'D' = Rebolted
+     * 结构形状沿用原版：13×23×13，'B' = TungstenSteel 框架，'D' = Rebolted
      * Rhodium Palladium 机壳（BWBlockCasingsAdvanced meta 88），'C' = Siphon 机壳或仓体位
-     * （能源/维护/输入总线/输出仓），'A' = Heating Coil 层（GTStructureChannels.HEATING_COIL 通道）。
+     * （普通或异构能源仓/维护/输入总线/输出仓），'A' = Heating Coil 层（GTStructureChannels.HEATING_COIL 通道）。
      * casingIndex 取原版 Siphon 机壳贴图 id（154，Casings 注册表已登记，满足 casingIndex&gt;0 契约）。
      */
     private static final IStructureDefinition<MTESurfacePlanetaryGasSiphon> STRUCTURE_DEFINITION = StructureDefinition
@@ -204,7 +204,8 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         .addElement(
             'C',
             ofChain(
-                buildHatchAdder(MTESurfacePlanetaryGasSiphon.class).atLeast(Maintenance, InputBus, OutputHatch, Energy)
+                buildHatchAdder(MTESurfacePlanetaryGasSiphon.class)
+                    .atLeast(Maintenance, InputBus, OutputHatch, Energy.or(ExoticEnergy))
                     .hint(1)
                     .casingIndex(IGTextures.CASING_INDEX_SIPHON)
                     .build(),
@@ -388,11 +389,8 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         }
         final PlanetaryGasTableHelper.GasEntry gas = gasTable.get(circuitConfig - 1);
 
-        // 机器电压档 = 能源仓输入电压档（checkMachine 已强制恰好 1 台能源仓，getMaxInputVoltage 的
-        // 求和即单仓电压）。低于气体行星 Tier 的气体不可选。
-        final long maxInputVoltage = getMaxInputVoltage();
-        final int machineTier = (int) GTUtility.getTier(maxInputVoltage);
-        if (machineTier < gas.planetTier) {
+        final GasSiphonPower power = EnergyHatchTiers.gasSiphonPower(mEnergyHatches, mExoticEnergyHatches);
+        if (!power.supportsPlanet(gas.planetTier)) {
             resetMachine();
             return SimpleCheckRecipeResult.ofFailure("vmd_siphon_machine_tier_too_low");
         }
@@ -425,36 +423,29 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         }
         final long baseOutputAmount = calculateBaseOutputAmount(gas.fluid.amount);
 
-        // EUt = 原版公式 Depth × 4^(行星Tier+2)（不随 4^ 电压加成放大），无损超频规则与原版一致：
-        // oc = floor(log4(输入电压 / EUt))，oc ≥ 1 时产量 ×2^oc、EUt ×4^oc。
-        final int recipeEUt = calculateEUt(gas.depth, gas.planetTier);
-        final int ocLevel = MathHelper.floor_double(Math.log10((double) maxInputVoltage / recipeEUt) / LOG4);
-        if (ocLevel < 0) {
+        final int recipeEUt = GasSiphonPower.baseEuPerTick(gas.depth, gas.planetTier);
+        final int efficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
+        final long selectedEUt = power.selectBaseEuPerTick(recipeEUt, efficiency);
+        if (selectedEUt == 0) {
             resetMachine();
-            return CheckRecipeResultRegistry.insufficientPower(recipeEUt);
+            return CheckRecipeResultRegistry.insufficientPower(GasSiphonPower.actualEuPerTick(recipeEUt, efficiency));
         }
 
         final int processTime = calculateProcessTimeTicks(getCoilTier());
         final int batchMultiplier = isBatchModeEnabled() ? Math.max(1, getMaxBatchSize() / processTime) : 1;
         final long amount = DrillProduction.gasAmount(
             baseOutputAmount,
-            machineTier - gas.planetTier,
+            power.voltageTier() - gas.planetTier,
             drill == null ? -1 : drill.rung,
-            ocLevel,
+            selectedEUt > recipeEUt,
             batchMultiplier);
         // GT 在 outputAfterRecipe 前自动统计；本周期能耗和产量均只走 long 路径。
         mEUt = 0;
         mOutputFluids = null;
         outputs.start(gas.fluid, amount);
 
-        if (ocLevel == 0) {
-            lEUt = -recipeEUt;
-        } else {
-            // EUt ×4^oc（原版 1:1：oc-- 后 lEUt = -recipeEUt × (4 << 2×(oc-1)) = -recipeEUt × 4^oc）：
-            // 位移位数 = 2×oc，饱和防回绕（原版 int 乘法在极端电压下会溢出为负）。
-            lEUt = -DrillProduction.saturatingShift(recipeEUt, 2 * ocLevel);
-        }
-        mEfficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
+        lEUt = -selectedEUt;
+        mEfficiency = efficiency;
         mEfficiencyIncrease = 10000;
         mMaxProgresstime = processTime * batchMultiplier;
 
@@ -466,6 +457,12 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         return SimpleCheckRecipeResult.ofSuccess("vmd_siphoning");
     }
 
+    /** 使用开工校验时的整数公式计算当前实际扣电。 */
+    @Override
+    protected long getActualEnergyUsage() {
+        return GasSiphonPower.actualEuPerTick(-lEUt, mEfficiency);
+    }
+
     @Override
     public void checkMachine(IGregTechTileEntity aBaseMetaTileEntity, ItemStack aStack, List<StructureError> errors) {
         casingAmount = 0;
@@ -473,7 +470,9 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         if (!checkPiece(STRUCTURE_PIECE_MAIN, OFFSET_X, OFFSET_Y, OFFSET_Z, errors)) return;
         checkHatchExact(errors, InputBus, 1);
         checkHatchExact(errors, OutputHatch, 1);
-        checkHatchExact(errors, Energy, 1);
+        if (mEnergyHatches.isEmpty() && mExoticEnergyHatches.isEmpty()) {
+            errors.add(StructureErrors.missingHatch(Energy));
+        }
         checkHatchMax(errors, HatchElement.InputHatch, 0);
         checkHatchMax(errors, HatchElement.OutputBus, 0);
         checkHasMaintenanceHatch(errors);
@@ -562,17 +561,19 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.1"))
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.2"))
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.3"))
+            .addInfo(StatCollector.translateToLocal("vmd.siphon.info.base_power"))
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.4"))
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.5"))
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.6"))
             .addInfo(StatCollector.translateToLocal("vmd.siphon.info.7"))
+            .addSupportMultiAmp()
             .beginStructureBlock(13, 23, 13, false)
             .addController(StatCollector.translateToLocal("vmd.siphon.structure.controller"))
             .addCasing("184", StatCollector.translateToLocal("vmd.siphon.structure.siphon_casing"), false)
             .addCasing("93", StatCollector.translateToLocal("vmd.siphon.structure.frame"), false)
             .addCasing("12", StatCollector.translateToLocal("GT5U.MBTT.Tiers.Coil"), true)
             .addCasing("6", StatCollector.translateToLocal("vmd.siphon.structure.rebolted_casing"), false)
-            .addEnergyHatch("1", StatCollector.translateToLocal("vmd.siphon.structure.any_siphon_casing"), 1)
+            .addEnergyHatch("1+", StatCollector.translateToLocal("vmd.siphon.structure.any_siphon_casing"), 1)
             .addMaintenanceHatch("1", StatCollector.translateToLocal("vmd.siphon.structure.any_siphon_casing"), 1)
             .addInputBus("1", StatCollector.translateToLocal("vmd.siphon.structure.input_bus"), 1)
             .addOutputHatch("1", StatCollector.translateToLocal("vmd.siphon.structure.output_hatch"), 1)

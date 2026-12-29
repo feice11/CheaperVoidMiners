@@ -60,15 +60,16 @@ GT5U.gui.text.recipe_result.vmd_siphoning=Siphoning planetary atmosphere
 GT5U.gui.text.recipe_result.vmd_siphon_no_gas_data=GT5u planetary gas list is empty, the machine is unusable
 GT5U.gui.text.recipe_result.vmd_siphon_circuit_required=No programming circuit inserted
 GT5U.gui.text.recipe_result.vmd_siphon_circuit_out_of_range=Circuit configuration exceeds the planetary gas table
-GT5U.gui.text.recipe_result.vmd_siphon_machine_tier_too_low=The machine voltage tier is too low for this planet's gases
+GT5U.gui.text.recipe_result.vmd_siphon_machine_tier_too_low=The highest Energy Hatch tier is too low for this planet's gases
 GT5U.gui.text.recipe_result.vmd_siphon_no_mining_pipe=Not enough Mining Pipes in the input bus (Depth x 64 required)
 
 # Surface Planetary Gas Siphon tooltip
 vmd.siphon.machine_type=Surface Gas Siphon
-vmd.siphon.info.1=Build on the ground in any dimension; no orbital station needed.
+vmd.siphon.info.1=Any dimension's surface. No orbital station needed. Fit 1+ normal or exotic Energy Hatches in siphon casing slots. Mixing allowed.
 vmd.siphon.info.2=Input bus: match the NEI recipe's circuit config (1..N), not its row. No circuit, config 0, or an invalid config prevents startup. The gas sets Drilling Depth (1–4).
-vmd.siphon.info.3=The machine voltage tier must meet the planet tier. Each tier above it multiplies the NEI base output by 4, before drill, overclock and batch bonuses.
-vmd.siphon.info.4=Base EU/t = drilling depth × 4^(planet tier + 2). The voltage tier bonus costs no extra power. Each lossless overclock gives ×2 output for ×4 EU/t.
+vmd.siphon.info.3=Highest hatch tier must meet planet tier. Each tier above doubles the voltage multiplier, up to ×48.
+vmd.siphon.info.base_power=Base power = max(GT recipe EU/t, 4A ZPM), at least 524288 EU/t at full maintenance.
+vmd.siphon.info.4=Sum voltage × working amps per hatch. Maintenance affects startup and OC thresholds. One OC max: ×4 base power, ×2 output, same duration. At full maintenance, OC requires at least 4A UV (2097152 EU/t).
 vmd.siphon.info.5=Only the highest-tier drill head in the input bus counts: Iron ×2, Steel ×4, Titanium ×8, Naquadah ×16, Infinity ×32. No head: ×1. Each successful start has a 1% chance to consume one, rolled once per batch.
 vmd.siphon.info.6=Keep Drilling Depth x 64 Mining Pipes in the input bus (not consumed). Base cycle: 10 seconds before coil speed bonuses. Heating Coils are required. Batch time budget: 2844 ticks.
 vmd.siphon.info.7=With fluid protection, 1 mB of free space for the gas is enough to start. Large outputs drain in parts. Protected gas survives reloads and void mode changes and must drain before the next run.

@@ -10,8 +10,8 @@ import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.util.GTUtility;
 
 /**
- * 普通仓与异构仓按实际电压合计工作安培。流体钻机以 1A 折档，EX 矿机以可持续的 2A 折档；
- * 各电压组最多提升两档，并以 {@link VoltageIndex#MAX} 为上限。
+ * 普通仓与异构仓按实际电压合计工作安培。流体钻机以 1A 折档，EX 矿机以可持续的 2A 折档，
+ * 地表气体钻机按最高输入电压定档，并合计全部电压组的功率。
  */
 public final class EnergyHatchTiers {
 
@@ -38,6 +38,11 @@ public final class EnergyHatchTiers {
             maxTier = Math.max(maxTier, ExMinerPower.sustainableTier(group.getKey(), group.getValue()));
         }
         return maxTier;
+    }
+
+    /** 地表气体钻机共用两类能源仓的工作安培分组，独立计算电压档及总功率。 */
+    static GasSiphonPower gasSiphonPower(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
+        return GasSiphonPower.fromVoltageGroups(workingAmpsByVoltage(energyHatches, exoticEnergyHatches));
     }
 
     private static Map<Long, Long> workingAmpsByVoltage(List<MTEHatchEnergy> energyHatches,

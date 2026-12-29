@@ -40,10 +40,13 @@ final class DrillProduction {
         return (long) BASE_OUTPUT_MB << bits;
     }
 
-    /** 气体电压差每档 ×4；独立叠加钻头和原有每次无损超频 ×2，最后按批量放大。 */
-    static long gasAmount(long base, int tierDifference, int drillRung, int overclocks, int batch) {
-        long amount = saturatingShift(base, 2 * Math.max(0, tierDifference) + overclocks + drillBits(drillRung));
-        return amount > Long.MAX_VALUE / batch ? Long.MAX_VALUE : amount * batch;
+    /** 气体电压差每档翻倍，第 6 档起封顶 ×48。钻头、一次无损超频和批量另行乘算。 */
+    static long gasAmount(long base, int tierDifference, int drillRung, boolean overclocked, int batch) {
+        long voltageMultiplier = tierDifference >= 6 ? 48L : 1L << Math.max(0, tierDifference);
+        int bits = drillBits(drillRung) + (overclocked ? 1 : 0);
+        long amount = saturatingShift(base, bits);
+        long multiplier = voltageMultiplier * batch;
+        return amount > Long.MAX_VALUE / multiplier ? Long.MAX_VALUE : amount * multiplier;
     }
 
     /** 与 GT 的负耗能记账约定一致；极端批量超出 long 时不能回绕成发电。 */
@@ -65,8 +68,8 @@ final class DrillProduction {
         recorder.vmd$invokeAddValue(fluidKey, amount);
     }
 
-    /** 极端倍率下饱和而不回绕；超频耗电也使用相同的饱和规则。 */
-    static long saturatingShift(long base, int bits) {
+    /** 极端产量倍率下饱和而不回绕。 */
+    private static long saturatingShift(long base, int bits) {
         if (base <= 0) return 0;
         if (bits >= Long.SIZE || base > (Long.MAX_VALUE >> bits)) return Long.MAX_VALUE;
         return base << bits;

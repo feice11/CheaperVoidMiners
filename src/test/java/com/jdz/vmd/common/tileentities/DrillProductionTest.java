@@ -211,17 +211,59 @@ public class DrillProductionTest {
         for (int rung = -1; rung <= 4; rung++) {
             assertEquals(multiplier, DrillProduction.drillBonus(rung));
             assertEquals(2000 * multiplier, DrillProduction.fluidAmount(0, LV, rung));
-            assertEquals(17 * multiplier, DrillProduction.gasAmount(17, 0, rung, 0, 1));
+            assertEquals(17 * multiplier, DrillProduction.gasAmount(17, 0, rung, false, 1));
             multiplier *= 2;
         }
     }
 
+    /** 负档差不减产，第六档差起电压倍率封顶，极大档差也不能因移位回绕。 */
     @Test
-    public void gasVoltageQuadruplesWithoutChangingOverclockOrBatch() {
-        assertEquals(17 * 4, DrillProduction.gasAmount(17, 1, -1, 0, 1));
-        assertEquals(17 * 16 * 32 * 8 * 14, DrillProduction.gasAmount(17, 2, 4, 3, 14));
-        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(Long.MAX_VALUE / 2, 1, -1, 0, 1));
-        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(Long.MAX_VALUE / 2, 0, -1, 0, 3));
-        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(1, 32, -1, 0, 1));
+    public void gasVoltageDoublesUntilCappedAtFortyEight() {
+        assertEquals(17L, DrillProduction.gasAmount(17, Integer.MIN_VALUE, -1, false, 1));
+        assertEquals(17L, DrillProduction.gasAmount(17, -1, -1, false, 1));
+        long[] multipliers = { 1, 2, 4, 8, 16, 32, 48 };
+        for (int difference = 0; difference < multipliers.length; difference++) {
+            assertEquals(17 * multipliers[difference], DrillProduction.gasAmount(17, difference, -1, false, 1));
+        }
+        for (int difference : new int[] { 7, 32, 63, 64, Integer.MAX_VALUE }) {
+            assertEquals(48L, DrillProduction.gasAmount(1, difference, -1, false, 1));
+        }
+    }
+
+    /** 电压封顶后，钻头、单次超频和批量仍各自完整生效。 */
+    @Test
+    public void gasVoltageAndSingleOverclockMultiplyIndependentlyOfDrillAndBatch() {
+        assertEquals(17L * 2, DrillProduction.gasAmount(17, 0, -1, true, 1));
+        assertEquals(17L * 2 * 32 * 14, DrillProduction.gasAmount(17, 1, 4, false, 14));
+        assertEquals(17L * 2 * 32 * 14 * 2, DrillProduction.gasAmount(17, 1, 4, true, 14));
+        assertEquals(17L * 4 * 32 * 14, DrillProduction.gasAmount(17, 2, 4, false, 14));
+        assertEquals(17L * 4 * 32 * 14 * 2, DrillProduction.gasAmount(17, 2, 4, true, 14));
+        assertEquals(17L * 48 * 32 * 14, DrillProduction.gasAmount(17, 6, 4, false, 14));
+        assertEquals(17L * 48 * 32 * 14 * 2, DrillProduction.gasAmount(17, 6, 4, true, 14));
+        // 氘基础产量 111111 mB，档差 3 倍率 ×8，硅岩钻头 ×16。
+        assertEquals(14_222_208L, DrillProduction.gasAmount(111_111, 3, 3, false, 1));
+    }
+
+    /** ×48 不是二的幂，需区分可精确乘算的最大基数和首个溢出基数。 */
+    @Test
+    public void cappedGasVoltageSaturatesOnlyBeyondTheLastExactProduct() {
+        long limit = Long.MAX_VALUE / 48;
+        assertEquals(limit * 48, DrillProduction.gasAmount(limit, 6, -1, false, 1));
+        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(limit + 1, 6, -1, false, 1));
+
+        long multiplier = 48L * 32 * 2 * 14;
+        long stackedLimit = Long.MAX_VALUE / multiplier;
+        assertEquals(stackedLimit * multiplier, DrillProduction.gasAmount(stackedLimit, 7, 4, true, 14));
+        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(stackedLimit + 1, 7, 4, true, 14));
+    }
+
+    @Test
+    public void gasAmountClipsAtTheLongLimit() {
+        long halfLimit = Long.MAX_VALUE / 2;
+        assertEquals(Long.MAX_VALUE - 1, DrillProduction.gasAmount(halfLimit, 0, -1, true, 1));
+        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(halfLimit + 1, 0, -1, true, 1));
+        assertEquals(Long.MAX_VALUE - 1, DrillProduction.gasAmount(halfLimit, 1, -1, false, 1));
+        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(halfLimit + 1, 1, -1, false, 1));
+        assertEquals(Long.MAX_VALUE, DrillProduction.gasAmount(halfLimit, 0, -1, false, 3));
     }
 }
