@@ -11,17 +11,18 @@ import gregtech.common.tileentities.machines.multi.drone.production.StatsBundle;
 public class DroneFluidStatsMixinTest {
 
     private static final long FLUID_KEY = 0x1000000100000000L;
-    private static final long MAX_DRILL_CYCLE = 35_184_372_088_832_000L;
+    /** 旧版 V 型 MAX 档装无尽钻头的单周期产量，用于回归验证历史累计值溢出。 */
+    private static final long LEGACY_MAX_DRILL_CYCLE = 35_184_372_088_832_000L;
 
     private final StatsBundle stats = new StatsBundle();
     private final DroneFluidStatsMixin mixin = new DroneFluidStatsMixin() {};
 
     @Test
-    public void fluidTotalSaturatesOnThe263rdMaxCycle() {
-        for (int cycles = 0; cycles < 262; cycles++) merge(FLUID_KEY, MAX_DRILL_CYCLE);
-        assertEquals(262 * MAX_DRILL_CYCLE, stats.data.get(FLUID_KEY));
+    public void fluidTotalSaturatesOnThe263rdLegacyMaxCycle() {
+        for (int cycles = 0; cycles < 262; cycles++) merge(FLUID_KEY, LEGACY_MAX_DRILL_CYCLE);
+        assertEquals(262 * LEGACY_MAX_DRILL_CYCLE, stats.data.get(FLUID_KEY));
 
-        merge(FLUID_KEY, MAX_DRILL_CYCLE);
+        merge(FLUID_KEY, LEGACY_MAX_DRILL_CYCLE);
         assertEquals(Long.MAX_VALUE, stats.data.get(FLUID_KEY));
         merge(FLUID_KEY, 1);
         assertEquals(Long.MAX_VALUE, stats.data.get(FLUID_KEY));

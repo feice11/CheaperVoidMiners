@@ -1,5 +1,6 @@
 package com.jdz.vmd.common.tileentities;
 
+import static gregtech.api.enums.VoltageIndex.HV;
 import static gregtech.api.enums.VoltageIndex.LV;
 import static gregtech.api.enums.VoltageIndex.MAX;
 
@@ -11,6 +12,8 @@ import gregtech.common.tileentities.machines.multi.drone.production.RecordUtil;
 final class DrillProduction {
 
     static final int BASE_OUTPUT_MB = 1000;
+    /** IV 型从 HV 之后使用独立的电压增长率和上限。 */
+    private static final int NAQUADAH_RUNG = 3;
     static final int INFINITY_RUNG = 4;
 
     private DrillProduction() {}
@@ -29,15 +32,27 @@ final class DrillProduction {
         return rung + 1;
     }
 
-    /**
-     * 按机器、电压与钻头合计原始翻倍次数。满配（无尽机 MAX + 无尽钻头）为 2^45 × 1000，仍在 long 范围内；
-     * 超过单个 FluidStack 上限的周期由控制器自管并分片交付。
-     */
+    /** 每 100 tick 产量。机器每阶 ×4，电压倍率保留为分数，计入钻头后仅在最后做一次整数除法。 */
     static long fluidAmount(int machineRung, int energyTier, int drillRung) {
         if (!hasPowerTier(energyTier)) return 0;
-        int voltageBits = (machineRung == INFINITY_RUNG ? 2 : 1) * (energyTier - LV + 1);
-        int bits = 3 * machineRung + voltageBits + drillBits(drillRung);
-        return (long) BASE_OUTPUT_MB << bits;
+        long base = BASE_OUTPUT_MB * drillBonus(drillRung) << (2 * machineRung);
+        if (machineRung == INFINITY_RUNG) {
+            // V 型每档 ×5/2。满配时分子为 1000 × 256 × 32 × 5^14，仍在 long 范围内。
+            long numerator = base;
+            for (int tier = LV; tier <= energyTier; tier++) numerator *= 5;
+            return numerator / (1L << energyTier);
+        }
+
+        // I~IV 型到 HV 每档翻倍，之后 I~III 型每档 ×3/2，IV 型每档 ×7/4。
+        boolean naquadah = machineRung == NAQUADAH_RUNG;
+        long numerator = 1L << Math.min(energyTier, HV);
+        long denominator = 1;
+        for (int tier = HV; tier < energyTier; tier++) {
+            numerator *= naquadah ? 7 : 3;
+            denominator *= naquadah ? 4 : 2;
+        }
+        long cap = naquadah ? 1024 : 512;
+        return base * Math.min(numerator, cap * denominator) / denominator;
     }
 
     /** 气体电压差每档翻倍，第 6 档起封顶 ×48。钻头、一次无损超频和批量另行乘算。 */
@@ -63,7 +78,7 @@ final class DrillProduction {
         recorder.vmd$invokeAddValue(fluidKey, amount);
     }
 
-    /** 自管 long 周期完工时只记流体产量；周期能耗已由 GT 原生统计，不再重复写入。 */
+    /** long 供电下 GT 原生不统计能耗，控制器另行记入能耗，此处只补记流体产量。 */
     static void recordFluidCycle(DrillProductionRecordInvoker recorder, long fluidKey, long amount) {
         recorder.vmd$invokeAddValue(fluidKey, amount);
     }

@@ -18,7 +18,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
  */
 public class MTEVoidFluidDrillers {
 
-    /** Iron 阶段：LV 机器档，机器档项 8^0=1。 */
+    /** I 型（铁，LV）为 0 阶，机器倍率为 4^0 = 1。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerIron extends MTEVoidFluidDrillerBase<VoidFluidDrillerIron> {
 
@@ -57,7 +57,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** Steel 阶段：MV 机器档，机器档项 8^1=8。 */
+    /** II 型（钢，MV）为 1 阶，机器倍率为 4^1 = 4。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerSteel extends MTEVoidFluidDrillerBase<VoidFluidDrillerSteel> {
 
@@ -95,7 +95,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** Titanium 阶段：HV 机器档，机器档项 8^2=64。 */
+    /** III 型（钛，HV）为 2 阶，机器倍率为 4^2 = 16。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerTitanium extends MTEVoidFluidDrillerBase<VoidFluidDrillerTitanium> {
 
@@ -133,7 +133,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** Naquadah 阶段：LuV 机器档，机器档项 8^3=512。机壳以坚固钨钢机器机壳代替（无专用机壳）。 */
+    /** IV 型（硅岩，LuV）为 3 阶，机器倍率为 4^3 = 64。无专用机壳，使用坚固钨钢机器机壳。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerNaquadah extends MTEVoidFluidDrillerBase<VoidFluidDrillerNaquadah> {
 
@@ -171,7 +171,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** Infinity 阶段：UV 机器档，机器档项 8^4=4096，电压项基数换 4（见基类产量公式）。机壳以中子素采矿机壳代替（无专用机壳）。 */
+    /** V 型（无尽，UV）为 4 阶，机器倍率为 4^4 = 256。无专用机壳，使用中子素采矿机壳。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerInfinity extends MTEVoidFluidDrillerBase<VoidFluidDrillerInfinity> {
 

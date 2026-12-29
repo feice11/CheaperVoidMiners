@@ -1,14 +1,20 @@
 package com.jdz.vmd.common.tileentities;
 
+import static gregtech.api.enums.VoltageIndex.HV;
 import static gregtech.api.enums.VoltageIndex.LV;
 import static gregtech.api.enums.VoltageIndex.MAX;
-import static gregtech.api.enums.VoltageIndex.MV;
+import static gregtech.api.enums.VoltageIndex.UEV;
+import static gregtech.api.enums.VoltageIndex.UIV;
 import static gregtech.api.enums.VoltageIndex.ULV;
+import static gregtech.api.enums.VoltageIndex.UMV;
 import static gregtech.api.enums.VoltageIndex.UV;
+import static gregtech.api.enums.VoltageIndex.UXV;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,11 +30,11 @@ import gregtech.common.tileentities.machines.multi.drone.production.RecordUtil;
 /** 对照实际周期公式，分离机器阶、电压档、钻头、超频与批量的影响。 */
 public class DrillProductionTest {
 
-    /** 无尽机 UV 档 + 无尽钻头：2^33 × 1000 mB，远超单个 FluidStack 的 int 上限。 */
-    private static final long MULTI_SLICE_CYCLE_MB = 8_589_934_592_000L;
+    /** V 型 MAX 档 + 无尽钻头，足以跨多个 tick 验证交付预算。 */
+    private static final long MULTI_SLICE_CYCLE_MB = 3_051_757_812_500L;
 
-    /** 上述周期 = 4000 片 Integer.MAX_VALUE + 4000 mB 余片。 */
-    private static final int MULTI_SLICE_COUNT = 4001;
+    /** 上述周期包括 1421 片 Integer.MAX_VALUE 和 183550113 mB 余片。 */
+    private static final int MULTI_SLICE_COUNT = 1422;
 
     @Test
     public void droneRecordsFullGasAndLongEnergyOnceEvenAtTheLimit() {
@@ -54,8 +60,9 @@ public class DrillProductionTest {
                 .longValue());
     }
 
+    /** long 供电下由控制器另记能耗，流体补记不得写入能耗键。 */
     @Test
-    public void selfManagedCycleRecordsOnlyFluidBecauseGregTechAlreadyCountedEnergy() {
+    public void fluidCycleRecordsOnlyFluidBecauseControllerRecordsEnergySeparately() {
         long fluidKey = 0x1000000100000000L;
         Map<Long, Long> records = new HashMap<>();
         DrillProduction.recordFluidCycle(
@@ -90,51 +97,60 @@ public class DrillProductionTest {
     }
 
     @Test
-    public void machineAndVoltageMultipliersAreIndependent() {
-        long machine = 1;
-        for (int rung = 0; rung <= 4; rung++) {
-            int voltage = rung == 4 ? 4 : 2;
-            assertEquals(1000 * machine * voltage, DrillProduction.fluidAmount(rung, LV, -1));
-            assertEquals(1000 * machine * voltage * voltage, DrillProduction.fluidAmount(rung, MV, -1));
-            machine *= 8;
-        }
-    }
-
-    @Test
-    public void everyLegalFluidOutputIsExactAndStrictlyIncreasingAlongAllThreeAxes() {
-        for (int machine = 0; machine <= 4; machine++) {
+    public void everyFluidOutputMatchesTheExactDecimalFormula() {
+        int[] machines = { 1, 4, 16, 64, 256 };
+        int[] drills = { 1, 2, 4, 8, 16, 32 };
+        for (int machine = 0; machine < machines.length; machine++) {
             for (int tier = LV; tier <= MAX; tier++) {
-                long withoutDrill = DrillProduction.fluidAmount(machine, tier, -1);
-                for (int drill = -1; drill <= 4; drill++) {
-                    int bits = 3 * machine + (machine == DrillProduction.INFINITY_RUNG ? 2 : 1) * (tier - LV + 1)
-                        + drill
-                        + 1;
-                    long amount = DrillProduction.fluidAmount(machine, tier, drill);
-                    // 全范围保持原始翻倍：不截断为 int，也没有 16 次翻倍后的线性段。
-                    assertEquals((long) DrillProduction.BASE_OUTPUT_MB << bits, amount);
-                    assertTrue(amount > 0);
-                    // 钻头倍率对任意机器档与电压档都精确等于 2^(阶级+1)。
-                    assertEquals(withoutDrill * DrillProduction.drillBonus(drill), amount);
-                    if (machine > 0) assertTrue(amount > DrillProduction.fluidAmount(machine - 1, tier, drill));
-                    if (tier > LV) assertTrue(amount > DrillProduction.fluidAmount(machine, tier - 1, drill));
-                    if (drill >= 0) assertTrue(amount > DrillProduction.fluidAmount(machine, tier, drill - 1));
+                BigDecimal voltage = expectedVoltageMultiplier(machine, tier);
+                for (int drill = -1; drill < drills.length - 1; drill++) {
+                    long expected = voltage.multiply(BigDecimal.valueOf(1000L * machines[machine] * drills[drill + 1]))
+                        .setScale(0, RoundingMode.FLOOR)
+                        .longValueExact();
+                    assertEquals(
+                        "machine=" + machine + ", tier=" + tier + ", drill=" + drill,
+                        expected,
+                        DrillProduction.fluidAmount(machine, tier, drill));
                 }
             }
         }
-        // IV @ UV：无钻头 2^17 × 1000，硅岩 ×16，无尽 ×32。
-        assertEquals(131_072_000L, DrillProduction.fluidAmount(3, UV, -1));
-        assertEquals(2_097_152_000L, DrillProduction.fluidAmount(3, UV, 3));
-        assertEquals(4_194_304_000L, DrillProduction.fluidAmount(3, UV, 4));
-        // V @ UV：无钻头 2^28 × 1000，无尽 2^33 × 1000。
-        assertEquals(268_435_456_000L, DrillProduction.fluidAmount(4, UV, -1));
-        assertEquals(MULTI_SLICE_CYCLE_MB, DrillProduction.fluidAmount(4, UV, 4));
-        // 满配 V @ MAX + 无尽 = 2^45 × 1000，仍在 long 正数范围内。
-        assertEquals(35_184_372_088_832_000L, DrillProduction.fluidAmount(4, MAX, 4));
+    }
+
+    /** 用十进制幂独立对照生产代码的整数运算。 */
+    private static BigDecimal expectedVoltageMultiplier(int machine, int tier) {
+        if (machine == 4) return new BigDecimal("2.5").pow(tier);
+        BigDecimal growth = new BigDecimal(machine == 3 ? "1.75" : "1.5");
+        return BigDecimal.valueOf(2)
+            .pow(Math.min(tier, HV))
+            .multiply(growth.pow(Math.max(0, tier - HV)))
+            .min(BigDecimal.valueOf(machine == 3 ? 1024 : 512));
+    }
+
+    @Test
+    public void voltageCapsApplyBeforeMachineAndDrillBonuses() {
+        assertEquals(461_320L, DrillProduction.fluidAmount(0, UXV, -1));
+        assertEquals(512_000L, DrillProduction.fluidAmount(0, MAX, -1));
+        assertEquals(262_144_000L, DrillProduction.fluidAmount(2, MAX, 4));
+        assertEquals(1_441_200_250L, DrillProduction.fluidAmount(3, UIV, 4));
+        assertEquals(2_097_152_000L, DrillProduction.fluidAmount(3, UMV, 4));
+        assertEquals(2_097_152_000L, DrillProduction.fluidAmount(3, MAX, 4));
+        assertEquals(12_500_000_000L, DrillProduction.fluidAmount(4, UV, 4));
+        assertEquals(MULTI_SLICE_CYCLE_MB, DrillProduction.fluidAmount(4, MAX, 4));
+    }
+
+    @Test
+    public void fractionalOutputIsFlooredOnlyAfterApplyingTheDrill() {
+        // I 型 UEV 为 136687.5 mB，铁钻头将半毫桶补成整毫桶。
+        assertEquals(136_687L, DrillProduction.fluidAmount(0, UEV, -1));
+        assertEquals(273_375L, DrillProduction.fluidAmount(0, UEV, 0));
+        // V 型 MAX 为 95367431640.625 mB，装铁钻头后仍有小数。
+        assertEquals(95_367_431_640L, DrillProduction.fluidAmount(4, MAX, -1));
+        assertEquals(190_734_863_281L, DrillProduction.fluidAmount(4, MAX, 0));
     }
 
     @Test
     public void multiSliceCycleTransfersOnceAndOnlyTheProtectedRemainderSurvivesReload() {
-        long amount = DrillProduction.fluidAmount(4, UV, 4);
+        long amount = DrillProduction.fluidAmount(4, MAX, 4);
         assertEquals(MULTI_SLICE_CYCLE_MB, amount);
         DrillDelivery pending = new DrillDelivery(amount);
         pending.finish(true);
@@ -155,7 +171,7 @@ public class DrillProductionTest {
         // 仓仍满：保护档保留余量，既不销毁也不回绕。
         assertFalse(loaded.drain(offered -> 0));
         assertEquals(remainder, loaded.remaining());
-        // 余量 = 3999 片 Integer.MAX_VALUE + 4000 mB，单次 drain 至多提交 64 片。
+        // 首片已交付，余下 1420 个满片和一个尾片。
         AtomicLong received = new AtomicLong();
         AtomicInteger lastOffered = new AtomicInteger();
         slices.set(0);
@@ -169,9 +185,9 @@ public class DrillProductionTest {
             }));
             drains++;
         }
-        assertEquals(63, drains);
+        assertEquals(23, drains);
         assertEquals(MULTI_SLICE_COUNT - 1, slices.get());
-        assertEquals(4000, lastOffered.get());
+        assertEquals(183_550_113, lastOffered.get());
         assertEquals(remainder, received.get());
         assertEquals(0, loaded.remaining());
         assertFalse(loaded.drain(offered -> { throw new AssertionError("Duplicate fluid delivery"); }));
@@ -196,7 +212,7 @@ public class DrillProductionTest {
                 assertEquals(DrillDelivery.SLICES_PER_TICK * drain, slices.get());
                 assertEquals(MULTI_SLICE_CYCLE_MB - received.get(), output.remaining());
             }
-            // 末次 drain 提交剩余 33 片：32 片满额 + 4000 mB 余片。
+            // 末次 drain 提交剩余 14 片，含一个不足 Integer.MAX_VALUE 的尾片。
             assertTrue(output.drain(acceptAll));
             assertEquals(MULTI_SLICE_COUNT, slices.get());
             assertEquals(MULTI_SLICE_CYCLE_MB, received.get());

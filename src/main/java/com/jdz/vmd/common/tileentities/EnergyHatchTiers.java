@@ -4,35 +4,30 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import gregtech.api.enums.VoltageIndex;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.util.GTUtility;
 
 /**
- * 普通仓与异构仓按实际电压合计工作安培。流体钻机以 1A 折档，EX 矿机以可持续的 2A 折档，
+ * 普通仓与异构仓按实际电压合计工作安培。流体钻机和 EX 矿机按可持续的 2A 折档，
  * 地表气体钻机按最高输入电压定档，并合计全部电压组的功率。
  */
 public final class EnergyHatchTiers {
 
     private EnergyHatchTiers() {}
 
-    /** @return 有效电压档，超 {@link VoltageIndex#MAX} 钳制为 MAX；无有效能源仓时为 -1。 */
+    /** 流体钻机取最高可持续供给 2A 的档位，最低开工档由控制器校验。 */
     public static int effectiveTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
-        final Map<Long, Long> ampsByVoltage = workingAmpsByVoltage(energyHatches, exoticEnergyHatches);
-        int maxTier = -1;
-        for (Map.Entry<Long, Long> group : ampsByVoltage.entrySet()) {
-            long amps = group.getValue();
-            int boost = 0;
-            while ((amps >>= 2) > 0 && boost < 2) boost++;
-            maxTier = Math.max(maxTier, GTUtility.getTier(group.getKey()) + boost);
-        }
-        return Math.min(maxTier, VoltageIndex.MAX);
+        return effectiveTier(workingAmpsByVoltage(energyHatches, exoticEnergyHatches));
     }
 
-    /** EX 对每个电压组单独核算可供 2A 的档位，普通仓和异构仓在同电压时合并。 */
+    /** EX 与流体钻机共用折档规则，各自校验最低开工档。 */
     static int exMinerTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
-        final Map<Long, Long> ampsByVoltage = workingAmpsByVoltage(energyHatches, exoticEnergyHatches);
+        return effectiveTier(energyHatches, exoticEnergyHatches);
+    }
+
+    /** 各电压组独立折档，跨电压不能凑安培。无可供电档时返回 -1。 */
+    static int effectiveTier(Map<Long, Long> ampsByVoltage) {
         int maxTier = -1;
         for (Map.Entry<Long, Long> group : ampsByVoltage.entrySet()) {
             maxTier = Math.max(maxTier, ExMinerPower.sustainableTier(group.getKey(), group.getValue()));

@@ -3,7 +3,7 @@ package com.jdz.vmd.common.tileentities;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.VoltageIndex;
 
-/** EX 矿机的 2A 功率规则，由结构校验、产量和运行扣电共同使用。 */
+/** EX 矿机与虚空流体钻机共用的 2A 折档、基础功率和维护耗电规则。 */
 final class ExMinerPower {
 
     private ExMinerPower() {}
