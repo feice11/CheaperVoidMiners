@@ -124,8 +124,7 @@ public class GasSiphonPowerTest {
     private static void assertRunsWithCableLoss(long voltage, int hatches, int efficiency, long expectedNominal) {
         final long lossPerAmp = 64;
         final long capacity = 512 + 8 * voltage;
-        final GasSiphonPower power = GasSiphonPower
-            .fromVoltageGroups(Collections.singletonMap(voltage, 2L * hatches));
+        final GasSiphonPower power = GasSiphonPower.fromVoltageGroups(Collections.singletonMap(voltage, 2L * hatches));
         final long nominal = power.selectBaseEuPerTick(GasSiphonPower.baseEuPerTick(4, 6), efficiency);
         assertEquals(expectedNominal, nominal);
 
