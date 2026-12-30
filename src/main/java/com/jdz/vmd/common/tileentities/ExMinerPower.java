@@ -8,11 +8,8 @@ final class ExMinerPower {
 
     private ExMinerPower() {}
 
-    /** 满维护效率，结构校验按此判档。 */
-    static final int FULL_EFFICIENCY = 10_000;
-
-    /** 同电压组最多提升两档，只选择计入维护损耗后仍能持续供应 2A 的档位。 */
-    static int sustainableTier(long voltage, long workingAmps, int efficiency) {
+    /** 同电压组最多提升两档，只选择其真实电压和工作安培能持续供应 2A 的档位。 */
+    static int sustainableTier(long voltage, long workingAmps) {
         if (voltage <= 0 || workingAmps <= 0) return -1;
         // 与 GT 的向上取档一致；仅依赖标称电压表，避免加载 GTUtility 的整个运行时依赖链。
         int nominal = 0;
@@ -20,14 +17,14 @@ final class ExMinerPower {
         final int limit = Math.min(VoltageIndex.MAX, nominal + 2);
         for (int tier = limit; tier >= 0; tier--) {
             // amps * voltage >= required，改用除法以支持超大电压和安培。
-            if (workingAmps > (requiredEuPerTick(tier, efficiency) - 1) / voltage) return tier;
+            if (workingAmps > (requiredEuPerTick(tier) - 1) / voltage) return tier;
         }
         return -1;
     }
 
-    /** 判档门槛为标称电压的 2A，并计入维护损耗。 */
-    static long requiredEuPerTick(int tier, int efficiency) {
-        return actualEuPerTick(2L * GTValues.V[tier], efficiency);
+    /** 判档和开工门槛为标称电压的 2A。 */
+    static long requiredEuPerTick(int tier) {
+        return 2L * GTValues.V[tier];
     }
 
     /**
@@ -40,6 +37,6 @@ final class ExMinerPower {
 
     /** GT 按维护效率的整数公式扣电，效率最低按 10% 计算。 */
     static long actualEuPerTick(long baseEuPerTick, int efficiency) {
-        return baseEuPerTick * FULL_EFFICIENCY / Math.max(1000, efficiency);
+        return baseEuPerTick * 10_000 / Math.max(1000, efficiency);
     }
 }

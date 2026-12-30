@@ -16,23 +16,21 @@ public final class EnergyHatchTiers {
 
     private EnergyHatchTiers() {}
 
-    /** 流体钻机取计入维护效率后最高可持续供给 2A 的档位，最低开工档由控制器校验。 */
-    public static int effectiveTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches,
-        int efficiency) {
-        return effectiveTier(workingAmpsByVoltage(energyHatches, exoticEnergyHatches), efficiency);
+    /** 流体钻机取最高可持续供给 2A 的档位，最低开工档由控制器校验。 */
+    public static int effectiveTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
+        return effectiveTier(workingAmpsByVoltage(energyHatches, exoticEnergyHatches));
     }
 
     /** EX 与流体钻机共用折档规则，各自校验最低开工档。 */
-    static int exMinerTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches, int efficiency) {
-        return effectiveTier(energyHatches, exoticEnergyHatches, efficiency);
+    static int exMinerTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
+        return effectiveTier(energyHatches, exoticEnergyHatches);
     }
 
     /** 各电压组独立折档，跨电压不能凑安培。无可供电档时返回 -1。 */
-    static int effectiveTier(Map<Long, Long> ampsByVoltage, int efficiency) {
+    static int effectiveTier(Map<Long, Long> ampsByVoltage) {
         int maxTier = -1;
         for (Map.Entry<Long, Long> group : ampsByVoltage.entrySet()) {
-            final int tier = ExMinerPower.sustainableTier(group.getKey(), group.getValue(), efficiency);
-            maxTier = Math.max(maxTier, tier);
+            maxTier = Math.max(maxTier, ExMinerPower.sustainableTier(group.getKey(), group.getValue()));
         }
         return maxTier;
     }

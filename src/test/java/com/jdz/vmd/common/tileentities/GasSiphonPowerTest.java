@@ -1,6 +1,7 @@
 package com.jdz.vmd.common.tileentities;
 
 import static gregtech.api.enums.GTValues.V;
+import static gregtech.api.enums.GTValues.VP;
 import static gregtech.api.enums.VoltageIndex.HV;
 import static gregtech.api.enums.VoltageIndex.LV;
 import static gregtech.api.enums.VoltageIndex.MV;
@@ -11,13 +12,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.Test;
 
-/** 核对配方功耗下限、行星所需电压档、能源仓合计功率和维护效率对单次无损超频的影响。 */
+/** 核对配方功耗下限、行星所需电压档、能源仓合计功率、线损余量和维护效率对单次无损超频的影响。 */
 public class GasSiphonPowerTest {
 
     @Test
@@ -94,6 +96,53 @@ public class GasSiphonPowerTest {
         assertEquals(1_030L, GasSiphonPower.actualEuPerTick(103, 0));
         assertEquals(103L, new GasSiphonPower(MV, 4_119).selectBaseEuPerTick(103, 0));
         assertEquals(412L, new GasSiphonPower(MV, 4_120).selectBaseEuPerTick(103, 0));
+    }
+
+    @Test
+    public void actualDrawLeavesTwoThirtySecondsOfTheThresholdForCableLoss() {
+        int base = GasSiphonPower.baseEuPerTick(4, 6);
+        assertEquals(4L * VP[ZPM], GasSiphonPower.drawEuPerTick(base));
+        assertEquals(491_520L, GasSiphonPower.drawEuPerTick(base));
+        assertEquals(4L * VP[UV], GasSiphonPower.drawEuPerTick(4L * base));
+        assertEquals(1_966_080L, GasSiphonPower.drawEuPerTick(4L * base));
+        // 高于下限的配方同样留出余量。
+        assertEquals(737_280L, GasSiphonPower.drawEuPerTick(GasSiphonPower.baseEuPerTick(3, 7)));
+        assertEquals(8_053_063_676L, GasSiphonPower.drawEuPerTick(4L * Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void exactlyEnoughOrdinaryHatchesSurviveCableLoss() {
+        int base = GasSiphonPower.baseEuPerTick(4, 6);
+        // 两个 ZPM 普通仓刚好够开工，两个 UV 普通仓刚好够超频，按每安损失 64 EU 连续运行 3 小时。
+        assertRunsWithCableLoss(V[ZPM], 2, 10_000, base);
+        assertRunsWithCableLoss(V[UV], 2, 10_000, 4L * base);
+        // 三个维护问题未修时（效率 70%），三个 ZPM 普通仓够开工但不够超频。
+        assertRunsWithCableLoss(V[ZPM], 3, 7_000, base);
+    }
+
+    /** 模拟普通能源仓：缓存 512 + 8V，每 tick 最多收 2A，每安到仓电压为标称值减线损。 */
+    private static void assertRunsWithCableLoss(long voltage, int hatches, int efficiency, long expectedNominal) {
+        final long lossPerAmp = 64;
+        final long capacity = 512 + 8 * voltage;
+        final GasSiphonPower power = GasSiphonPower.fromVoltageGroups(Collections.singletonMap(voltage, 2L * hatches));
+        final long nominal = power.selectBaseEuPerTick(GasSiphonPower.baseEuPerTick(4, 6), efficiency);
+        assertEquals(expectedNominal, nominal);
+
+        final long draw = GasSiphonPower.actualEuPerTick(GasSiphonPower.drawEuPerTick(nominal), efficiency);
+        final long[] stored = new long[hatches];
+        Arrays.fill(stored, capacity);
+        for (int tick = 0; tick < 3 * 60 * 60 * 20; tick++) {
+            long remaining = draw;
+            for (int i = 0; i < hatches; i++) {
+                final long drained = Math.min(stored[i], remaining);
+                stored[i] -= drained;
+                remaining -= drained;
+            }
+            assertEquals("第 " + tick + " tick 断电", 0L, remaining);
+            for (int i = 0; i < hatches; i++) {
+                for (int amp = 0; amp < 2 && stored[i] < capacity; amp++) stored[i] += voltage - lossPerAmp;
+            }
+        }
     }
 
     @Test

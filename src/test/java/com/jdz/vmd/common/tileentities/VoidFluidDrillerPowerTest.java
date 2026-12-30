@@ -1,6 +1,5 @@
 package com.jdz.vmd.common.tileentities;
 
-import static com.jdz.vmd.common.tileentities.ExMinerPower.FULL_EFFICIENCY;
 import static gregtech.api.enums.GTValues.V;
 import static gregtech.api.enums.GTValues.VP;
 import static gregtech.api.enums.VoltageIndex.HV;
@@ -27,11 +26,7 @@ import gregtech.common.tileentities.machines.multi.drone.production.RecordUtil;
 public class VoidFluidDrillerPowerTest {
 
     private static int tier(int nominal, long amps) {
-        return tier(nominal, amps, FULL_EFFICIENCY);
-    }
-
-    private static int tier(int nominal, long amps, int efficiency) {
-        return EnergyHatchTiers.effectiveTier(Collections.singletonMap(V[nominal], amps), efficiency);
+        return EnergyHatchTiers.effectiveTier(Collections.singletonMap(V[nominal], amps));
     }
 
     @Test
@@ -51,8 +46,7 @@ public class VoidFluidDrillerPowerTest {
 
     @Test
     public void minimumIsTwoEffectiveLvAmps() {
-        assertFalse(
-            DrillProduction.hasPowerTier(EnergyHatchTiers.effectiveTier(Collections.emptyMap(), FULL_EFFICIENCY)));
+        assertFalse(DrillProduction.hasPowerTier(EnergyHatchTiers.effectiveTier(Collections.emptyMap())));
         assertFalse(DrillProduction.hasPowerTier(tier(LV, 0)));
         assertFalse(DrillProduction.hasPowerTier(tier(LV, 1)));
         assertEquals(LV, tier(ULV, 8));
@@ -66,9 +60,9 @@ public class VoidFluidDrillerPowerTest {
         Map<Long, Long> groups = new HashMap<>();
         groups.put(V[HV], 1L);
         groups.put(V[MV], 4L);
-        assertEquals(MV, EnergyHatchTiers.effectiveTier(groups, FULL_EFFICIENCY));
+        assertEquals(MV, EnergyHatchTiers.effectiveTier(groups));
         groups.put(V[LV], 32L);
-        assertEquals(HV, EnergyHatchTiers.effectiveTier(groups, FULL_EFFICIENCY));
+        assertEquals(HV, EnergyHatchTiers.effectiveTier(groups));
     }
 
     @Test
@@ -121,33 +115,14 @@ public class VoidFluidDrillerPowerTest {
     @Test
     public void singleOrdinaryHatchSurvivesCableLoss() {
         // LV 线损 1 EU：按标称电压扣电约 350 tick 后停机，按实用电压可持续运行。
-        assertTrue(survives(LV, 1, 2, 2, V[LV] - 1, 512 + 8 * V[LV], FULL_EFFICIENCY, LV));
+        assertTrue(survives(LV, 1, 2, 2, V[LV] - 1, 512 + 8 * V[LV], LV));
         for (int nominal = LV; nominal < MAX; nominal++) {
             // 实用电压为 LV 留 2 EU，更高档每档 ×4。
-            assertTrue(survives(nominal, 1, 2, 2, VP[nominal], 512 + 8 * V[nominal], FULL_EFFICIENCY, nominal));
+            assertTrue(survives(nominal, 1, 2, 2, VP[nominal], 512 + 8 * V[nominal], nominal));
         }
         // LV 单仓线损超过 2 EU 仍不够，加第二个仓即可。
-        assertFalse(survives(LV, 1, 2, 2, V[LV] - 3, 512 + 8 * V[LV], FULL_EFFICIENCY, LV));
-        assertTrue(survives(LV, 2, 2, 2, V[LV] - 3, 512 + 8 * V[LV], FULL_EFFICIENCY, LV));
-    }
-
-    @Test
-    public void maintenanceIssueFoldsDownInsteadOfPowerLoss() {
-        // HV 单仓有一项维护问题：旧规则约 31 tick 后停机，现在按 MV 运行。
-        assertTrue(survives(HV, 1, 2, 2, V[HV] - 1, 512 + 8 * V[HV], 9_000, MV));
-        assertFalse(DrillProduction.hasPowerTier(tier(LV, 2, 9_000)));
-        assertEquals(71L, ExMinerPower.requiredEuPerTick(LV, 9_000));
-        // 从满维护到有五项维护问题，任意档位和仓数都不会耗尽存电。
-        for (int nominal = LV; nominal < MAX; nominal++) {
-            for (int hatches = 1; hatches <= 5; hatches++) {
-                for (int efficiency = 5_000; efficiency <= FULL_EFFICIENCY; efficiency += 1_000) {
-                    int effective = tier(nominal, 2L * hatches, efficiency);
-                    if (!DrillProduction.hasPowerTier(effective)) continue;
-                    long capacity = 512 + 8 * V[nominal];
-                    assertTrue(survives(nominal, hatches, 2, 2, VP[nominal], capacity, efficiency, effective));
-                }
-            }
-        }
+        assertFalse(survives(LV, 1, 2, 2, V[LV] - 3, 512 + 8 * V[LV], LV));
+        assertTrue(survives(LV, 2, 2, 2, V[LV] - 3, 512 + 8 * V[LV], LV));
     }
 
     @Test
@@ -157,8 +132,7 @@ public class VoidFluidDrillerPowerTest {
         for (int i = 0; i < amps.length; i++) {
             int accepted = amps[i] + (amps[i] >> 2);
             long capacity = 512 + 4 * V[HV] * amps[i];
-            assertTrue(survives(HV, 1, amps[i], accepted, VP[HV], capacity, FULL_EFFICIENCY, tiers[i]));
-            assertTrue(survives(HV, 1, amps[i], accepted, VP[HV], capacity, 9_000, tiers[i]));
+            assertTrue(survives(HV, 1, amps[i], accepted, VP[HV], capacity, tiers[i]));
         }
     }
 
@@ -167,10 +141,10 @@ public class VoidFluidDrillerPowerTest {
      * 从满仓运行一小时，供电净亏时必定耗尽。
      */
     private static boolean survives(int nominal, int hatches, long workingAmps, long acceptedAmps, long packet,
-        long capacity, int efficiency, int expectedTier) {
-        int effective = tier(nominal, hatches * workingAmps, efficiency);
+        long capacity, int expectedTier) {
+        int effective = tier(nominal, hatches * workingAmps);
         assertEquals(expectedTier, effective);
-        long draw = VoidFluidDrillerPower.actualEuPerTick(VoidFluidDrillerPower.signedEuPerTick(effective), efficiency);
+        long draw = VoidFluidDrillerPower.actualEuPerTick(VoidFluidDrillerPower.signedEuPerTick(effective), 10_000);
         long[] stored = new long[hatches];
         Arrays.fill(stored, capacity);
         for (int tick = 0; tick < 72_000; tick++) {

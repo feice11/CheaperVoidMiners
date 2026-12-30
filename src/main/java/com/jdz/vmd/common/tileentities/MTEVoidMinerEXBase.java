@@ -223,7 +223,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     public void checkMachine(IGregTechTileEntity aBaseMetaTileEntity, ItemStack aStack, List<StructureError> errors) {
         if (!checkPiece("main", 1, 6, 0, errors)) return;
         checkHatches(errors);
-        final int tier = getMaxEnergyHatchTier(ExMinerPower.FULL_EFFICIENCY);
+        final int tier = getMaxEnergyHatchTier();
         if (tier < getMinTier()) {
             errors.add(StructureErrors.energyHatchTierTooLow(getMinTier()));
         } else if (errors.isEmpty() && mMaxProgresstime > 0 && cycle.tier < 0) {
@@ -472,23 +472,13 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         (mMaxProgresstime > 0 ? cycle : ExMinerCycle.IDLE).save(tag);
     }
 
-    /** GT 修好维护问题时不会重查配方。因维护损耗而供电不足的机器须在此恢复开工。 */
-    @Override
-    public void checkMaintenance() {
-        final int repaired = getRepairStatus();
-        super.checkMaintenance();
-        if (getRepairStatus() > repaired) scheduleRecipeCheckImmediate();
-    }
-
     /** 独立 vmtweak 需要父类开工钩子刷新维度；内置 EX 则由自己的矿表策略独占刷新。 */
     @Override
     public CheckRecipeResult checkProcessing() {
         setCycle(ExMinerCycle.IDLE);
-        final int efficiency = getCurrentEfficiency(null);
-        final int tier = getMaxEnergyHatchTier(efficiency);
+        final int tier = getMaxEnergyHatchTier();
         if (tier < getMinTier()) {
-            final long required = ExMinerPower.requiredEuPerTick(getMinTier(), efficiency);
-            return CheckRecipeResultRegistry.insufficientPower(required);
+            return CheckRecipeResultRegistry.insufficientPower(ExMinerPower.requiredEuPerTick(getMinTier()));
         }
         final boolean batch = isBatchModeEnabled();
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
@@ -578,8 +568,8 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     }
 
     /** 有效电压档：普通仓与异构仓统一折算，无有效仓 -1（GT 超频语义，见 {@link EnergyHatchTiers}）。 */
-    private int getMaxEnergyHatchTier(int efficiency) {
-        return EnergyHatchTiers.exMinerTier(mEnergyHatches, mExoticEnergyHatches, efficiency);
+    private int getMaxEnergyHatchTier() {
+        return EnergyHatchTiers.exMinerTier(mEnergyHatches, mExoticEnergyHatches);
     }
 
     /** 复刻 GT5u 5.09.51.x 的气体提示行构建（5.09.54.x 已移除该方法）。 */
