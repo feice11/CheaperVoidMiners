@@ -456,7 +456,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         player.addChatMessage(new ChatComponentTranslation("GT5U.gui.text.data_stick.saved"));
     }
 
-    /** 不进入 GTNL 的重建与清槽钩子，也不读取 GT 可能为空的实际世界定义。 */
+    /** 不进入 GTNL 的重建与清槽钩子，也不读取 GT 可能为空的实际世界定义。勾选含贫矿时写成普通矿机不接受的类型。 */
     @Override
     public NBTTagCompound getCopiedData(EntityPlayer player) {
         if (!hasCurrentFilterTarget()) return null;
@@ -464,7 +464,8 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             filterDimension,
             oreFilter.copySelection(selected)
                 .serializeNBT(),
-            blacklist);
+            blacklist,
+            oreFilter.selectsExclusive(selected));
     }
 
     /** 只认可生效矿表及其对应的旧 GT 标识。完成解码和有效勾选校验后一次提交。 */

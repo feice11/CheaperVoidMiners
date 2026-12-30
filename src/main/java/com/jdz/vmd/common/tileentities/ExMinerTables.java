@@ -11,7 +11,7 @@ import gregtech.api.util.GTUtility.ItemId;
 
 /**
  * EX 专用矿表：GT 的维度矿表、额外矿表和贫矿合并成的独立副本。
- * GT 的注册表由所有虚空矿机共用，这里只读取，不添加或删除条目，其他矿机因此不会抽到贫矿。
+ * GT 的注册表由所有虚空矿机共用。这里沿用 GT 的缓存初始化，贫矿只加入 EX 副本，其他矿机因此不会抽到贫矿。
  */
 public final class ExMinerTables {
 
@@ -41,7 +41,8 @@ public final class ExMinerTables {
         if (base == null) {
             copy(extra, merged);
         } else {
-            // 任何 GT 虚空矿机首 tick 都会做同一步：并入额外矿表并固定行序。重复调用无效果。
+            // 沿用 GT 的缓存初始化，贫矿只加入 EX 副本。首次调用会把额外矿表并入共用矿表并固定行序，
+            // 与普通虚空矿机首 tick 所做的相同；之后再调用无效果，因此谁先建表结果都一样。
             base.isDistributionCached(extra);
             copy(base, merged);
         }
@@ -68,9 +69,13 @@ public final class ExMinerTables {
         return known != null && known.merged() == table && known.isCurrent(name);
     }
 
-    /** 普通矿机面板的行来自 GT 的共用矿表，数据棒按这个顺序写槽位。没有共用矿表时返回 null。 */
+    /** 普通矿机面板的行来自 GT 的共用矿表，数据棒按这个顺序写槽位。该维度没有任何 GT 矿表时返回 null。 */
     static ItemId[] sharedOres(String name) {
         final DropMap base = VoidMinerUtility.dropMapsByDimName.get(name);
-        return base == null ? null : base.getOres();
+        if (base != null) return base.getOres();
+        // 只有额外矿表时，普通矿机用空矿表并入它，得到的行与这里相同。
+        final DropMap extraOnly = new DropMap();
+        extraOnly.isDistributionCached(VoidMinerUtility.extraDropsByDimName.get(name));
+        return extraOnly.getOres();
     }
 }
