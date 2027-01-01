@@ -72,10 +72,11 @@ import gtnhintergalactic.client.IGTextures;
  * 全部可抽气体汇总为一张全局表（{@link PlanetaryGasTableHelper}，按行星 Tier 升序拉平编号），
  * 编程电路 1..N 选第 N 项（钻机同款语义：未插电路、配置 0 或超范围 → 失败提示）。</li>
  * <li>电压倍率 = min(48, 2^max(0, 机器电压档 − 该气体行星 Tier))，仅对电压加成封顶。
- * 机器电压档取最高有效输入电压对应的档位，并须达到行星 Tier。基础耗电取 GT 原配方耗电与
- * 4A ZPM 中的较大值（{@link GasSiphonPower#baseEuPerTick}）。</li>
+ * 机器电压档取最高有效输入电压对应的档位，并须达到行星 Tier。基础开工门槛取 GT 原配方耗电与
+ * 4A ZPM 中的较大值（{@link GasSiphonPower#baseEuPerTick}），实际耗电为其 30/32，其余留给线损
+ * （{@link GasSiphonPower#drawEuPerTick}）。</li>
  * <li>至少安装一个普通或异构能源仓。合计所有能源仓的输入功率，按维护效率判断能否开工；
- * 满维护时供电达到四倍基础耗电即可执行一次无损超频，产量翻倍，周期时长沿用线圈和批量规则。</li>
+ * 满维护时供电达到四倍基础门槛即可执行一次无损超频，产量翻倍，周期时长沿用线圈和批量规则。</li>
  * <li>钻头加成：与虚空流体钻机同款阶级制（铁×2/钢×4/钛×8/硅岩×16/无尽×32，取最高阶级），
  * 每周期启动成功 1% 概率消耗 1 个钻头（钻机为 0.1%，独立常量；判定/扣减共用
  * {@link DrillSelection}）。</li>
@@ -444,7 +445,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         mOutputFluids = null;
         outputs.start(gas.fluid, amount);
 
-        lEUt = -selectedEUt;
+        lEUt = -GasSiphonPower.drawEuPerTick(selectedEUt);
         mEfficiency = efficiency;
         mEfficiencyIncrease = 10000;
         mMaxProgresstime = processTime * batchMultiplier;

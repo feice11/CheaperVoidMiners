@@ -78,8 +78,8 @@ public final class VmdOutputRecipeLoader {
      * 电压差每档翻倍，第 6 档起封顶 ×48，实际产出还需乘以钻头、无损超频和批量倍率）。
      * <p>
      * duration 取本机未计线圈加速的基准周期（{@link MTESurfacePlanetaryGasSiphon#BASE_PROCESS_TIME_TICKS}，
-     * 10 秒 = 200t）。NEI 与机器共用 {@link GasSiphonPower#baseEuPerTick}，展示 GT 原配方耗电与
-     * 4A ZPM 中的较大值，不计维护损耗和超频。
+     * 10 秒 = 200t）。NEI 与机器共用 {@link GasSiphonPower#drawEuPerTick}，展示基础模式的实际耗电，即 GT 原配方耗电与
+     * 4A ZPM 中较大值的 30/32，不计维护损耗和超频。
      * <p>
      * 注册时机为本 mod 的 postInit（GT5u 气体清单由 gtnhintergalactic 的 postInit 填充，本 mod
      * 声明 {@code after:gtnhintergalactic} 使其先于本 postInit），并在 GT-PostLoad 链
@@ -123,7 +123,7 @@ public final class VmdOutputRecipeLoader {
                 .fluidOutputs(new FluidStack(gas.fluid, (int) Math.min(baseOutputAmount, Integer.MAX_VALUE)))
                 // 展示未计线圈加速的基准周期（200t）和本机基础耗电。
                 .duration(MTESurfacePlanetaryGasSiphon.BASE_PROCESS_TIME_TICKS)
-                .eut(GasSiphonPower.baseEuPerTick(gas.depth, gas.planetTier))
+                .eut(GasSiphonPower.drawEuPerTick(GasSiphonPower.baseEuPerTick(gas.depth, gas.planetTier)))
                 .addTo(VmdRecipeMaps.surfaceGasSiphonRecipes);
         }
 

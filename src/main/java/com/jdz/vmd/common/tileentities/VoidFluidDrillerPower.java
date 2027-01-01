@@ -4,7 +4,6 @@ import org.jetbrains.annotations.Nullable;
 
 import com.jdz.vmd.mixin.mixins.DrillProductionRecordInvoker;
 
-import gregtech.api.enums.GTValues;
 import gregtech.common.tileentities.machines.multi.drone.production.ProductionRecord;
 
 /** 五型流体钻机共用的额定功率与无人机完工统计。 */
@@ -12,9 +11,9 @@ final class VoidFluidDrillerPower {
 
     private VoidFluidDrillerPower() {}
 
-    /** 按 GT 的 lEUt 约定，消耗有效档的 2A 记为负数。 */
+    /** 按 GT 的 lEUt 约定，消耗有效档实用电压的 2A 记为负数。 */
     static long signedEuPerTick(int tier) {
-        return -ExMinerPower.baseEuPerTick(GTValues.V[tier]);
+        return -ExMinerPower.baseEuPerTick(tier);
     }
 
     /** 从本周期保存的负功率计算能源仓应扣的正值，保留 GT 原有的整数维护公式。 */
