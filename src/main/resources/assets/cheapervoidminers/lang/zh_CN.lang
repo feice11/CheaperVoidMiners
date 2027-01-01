@@ -129,7 +129,6 @@ vmd.ex.structure.output_bus=任意基础机壳
 
 # 虚空矿机 EX 维度覆写（合并自 Void-Miner-Tweak-Mod）
 vmd.gui.override.description=维度覆写为: 
-vmd.gui.override.failed=目标维度无矿表，改用机器所在维度。
 vmd.gui.override.error=目标维度无可用矿表，无法开工。请更换或移除维度显示方块。
 vmd.gui.override.end_asteroids=T0: 末地小行星（与末地掉落相同）
 vmd.gui.filter.loading=正在加载矿物筛选器……

@@ -4,9 +4,8 @@ import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.Operation;
 import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.View;
 
 /**
- * Void Miner 维度覆写能力的公开契约，由 {@code VMDVoidMinerBaseMixin} 注入
- * {@code bwcrossmod.galacticgreg.MTEVoidMinerBase} 后实现；mixin 运行时不可直接引用，
- * 以本接口作为 GUI mixin 与外部调用方的稳定入口。方法前缀统一为 vmd$。
+ * EX 虚空矿机维度覆写与过滤的公开契约，只由本模组的 {@code MTEVoidMinerEXBase} 实现，
+ * GT 原版和其他模组的虚空矿机不实现它。供 EX 面板与外部调用方使用，方法前缀统一为 vmd$。
  */
 public interface IVoidMinerOverride {
 
@@ -15,9 +14,6 @@ public interface IVoidMinerOverride {
 
     /** @return 无覆写空串；成功为维度缩写；警告为带 {@code !} 前缀的 lang 键，本地化由客户端完成。 */
     String vmd$getOverrideDisplayText();
-
-    /** @return 维度覆写每次变化时自增的单调计数器，供 GUI 检测变化并刷新过滤面板。 */
-    int vmd$getDimChangeVersion();
 
     /** Refreshes the server's EX ore table while the controller is stopped or its filter is closed. */
     void vmd$refreshExFilter();

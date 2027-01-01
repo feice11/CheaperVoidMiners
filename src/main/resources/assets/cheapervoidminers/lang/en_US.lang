@@ -129,7 +129,6 @@ vmd.ex.structure.output_bus=Any base casing
 
 # Void Miner EX dimension override (merged from Void-Miner-Tweak-Mod)
 vmd.gui.override.description=Dimension Override: 
-vmd.gui.override.failed=No ore data for the target dimension; using the current dimension.
 vmd.gui.override.error=No usable ore table for this target. Replace or remove the Dimension Display block to start a new run.
 vmd.gui.override.end_asteroids=T0: End Asteroids (same as The End)
 vmd.gui.filter.loading=Loading ore filter...

@@ -1,47 +1,81 @@
 package com.jdz.vmd.common.tileentities;
 
+import java.util.HashMap;
 import java.util.Map;
+
+import com.github.bsideup.jabel.Desugar;
 
 import bwcrossmod.galacticgreg.VoidMinerUtility;
 import bwcrossmod.galacticgreg.VoidMinerUtility.DropMap;
+import gregtech.api.util.GTUtility.ItemId;
 
-/** 开工和读档使用同一套 EX 注册表解析规则，额外矿表独立存在时不污染 GT 注册表。 */
+/**
+ * EX 专用矿表：GT 的维度矿表、额外矿表和贫矿合并成的独立副本。
+ * GT 的注册表由所有虚空矿机共用。这里沿用 GT 的缓存初始化，贫矿只加入 EX 副本，其他矿机因此不会抽到贫矿。
+ */
 public final class ExMinerTables {
+
+    /** 只在服务端主线程按需建立。GT 的矿表在启动时生成，之后不变，每个维度只需合并一次。 */
+    private static final Map<String, Entry> TABLES = new HashMap<>();
 
     private ExMinerTables() {}
 
-    /** 获取可供 GT nextOre 抽取的已合并分布，缺表或空表不能充当有效目标。 */
+    /** 合并时所用的 GT 矿表，用于发现注册表被替换。 */
+    @Desugar
+    private record Entry(DropMap base, DropMap extra, DropMap merged) {
+
+        private boolean isCurrent(String name) {
+            return base == VoidMinerUtility.dropMapsByDimName.get(name)
+                && extra == VoidMinerUtility.extraDropsByDimName.get(name);
+        }
+    }
+
+    /** 获取可供 GT nextOre 抽取的合并分布。GT 没有该维度的矿表或合并后为空时，不能充当有效目标。 */
     public static DropMap resolve(String name) {
-        DropMap base = VoidMinerUtility.dropMapsByDimName.get(name);
-        DropMap extra = VoidMinerUtility.extraDropsByDimName.get(name);
+        final Entry known = TABLES.get(name);
+        if (known != null && known.isCurrent(name)) return known.merged();
+        final DropMap base = VoidMinerUtility.dropMapsByDimName.get(name);
+        final DropMap extra = VoidMinerUtility.extraDropsByDimName.get(name);
+        if (base == null && extra == null) return null;
+        final DropMap merged = new DropMap();
         if (base == null) {
-            if (extra == null) return null;
-            base = new DropMap();
+            copy(extra, merged);
+        } else {
+            // 沿用 GT 的缓存初始化，贫矿只加入 EX 副本。首次调用会把额外矿表并入共用矿表并固定行序，
+            // 与普通虚空矿机首 tick 所做的相同；之后再调用无效果，因此谁先建表结果都一样。
+            base.isDistributionCached(extra);
+            copy(base, merged);
         }
-        base.isDistributionCached(extra);
-        return base.getOres() != null && base.getOres().length > 0 && base.getTotalWeight() > 0 ? base : null;
+        VoidOreTableHelper.forEachPoorOre(name, merged::addDrop);
+        merged.isDistributionCached(null);
+        if (merged.getOres() == null || merged.getOres().length == 0 || merged.getTotalWeight() <= 0) return null;
+        TABLES.put(name, new Entry(base, extra, merged));
+        return merged;
     }
 
-    /** 开工前核验原表仍在注册表中；仅额外矿表的维度使用本地合并分布。 */
-    public static boolean registered(String name, DropMap base, DropMap extra) {
-        if (name == null || base == null) return false;
-        DropMap registeredBase = VoidMinerUtility.dropMapsByDimName.get(name);
-        if (registeredBase != null) return registeredBase == base;
-        return extra != null && VoidMinerUtility.extraDropsByDimName.get(name) == extra;
+    private static void copy(DropMap from, DropMap to) {
+        for (Map.Entry<ItemId, Float> ore : from.getInternalMap()
+            .entrySet()) {
+            to.addDrop(
+                ore.getKey()
+                    .getItemStack(),
+                ore.getValue());
+        }
     }
 
-    /** 外置 vmtweak 可能实际回退到本地维度，以 GT 最终选中的表而不是槽位推断注册名。 */
-    static <T> String registeredName(Map<String, T> bases, Map<String, T> extras, T base, T extra) {
-        if (base != null) {
-            for (Map.Entry<String, T> entry : bases.entrySet()) {
-                if (entry.getValue() == base) return entry.getKey();
-            }
-        }
-        if (extra != null) {
-            for (Map.Entry<String, T> entry : extras.entrySet()) {
-                if (entry.getValue() == extra) return entry.getKey();
-            }
-        }
-        return null;
+    /** 开工前核验原表仍与注册表一致。 */
+    public static boolean registered(String name, DropMap table) {
+        final Entry known = TABLES.get(name);
+        return known != null && known.merged() == table && known.isCurrent(name);
+    }
+
+    /** 普通矿机面板的行来自 GT 的共用矿表，数据棒按这个顺序写槽位。该维度没有任何 GT 矿表时返回 null。 */
+    static ItemId[] sharedOres(String name) {
+        final DropMap base = VoidMinerUtility.dropMapsByDimName.get(name);
+        if (base != null) return base.getOres();
+        // 只有额外矿表时，普通矿机用空矿表并入它，得到的行与这里相同。
+        final DropMap extraOnly = new DropMap();
+        extraOnly.isDistributionCached(VoidMinerUtility.extraDropsByDimName.get(name));
+        return extraOnly.getOres();
     }
 }

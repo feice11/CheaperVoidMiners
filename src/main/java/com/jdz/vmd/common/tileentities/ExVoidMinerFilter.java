@@ -111,8 +111,12 @@ public final class ExVoidMinerFilter {
     private final long revision;
     /** Stable order for the GUI, including separate regular/small/stone variants. */
     private final List<ItemId> rows;
-    /** EX 行到普通机槽号的映射。普通机只按 meta 稳定排序，同 meta 时沿用原矿表顺序。 */
+    /** EX 行到普通机槽号的映射。普通机只按 meta 稳定排序，同 meta 时沿用原矿表顺序；没有的贫矿排在其后。 */
     private final int[] stickSlots;
+    /** 普通机的槽位总数。槽号不小于它的行是 EX 独有条目。 */
+    private final int sharedSize;
+    /** 含 EX 独有条目时数据棒的槽位总数。 */
+    private final int stickSize;
     /** 建表和匹配堆栈共用同一套分组规则，确保围岩变体指向同一个勾选。 */
     private final Function<ItemStack, ?> materialGroup;
     /** Material and ore size when known, exact GT item identity otherwise; one key per row. */
@@ -125,19 +129,26 @@ public final class ExVoidMinerFilter {
     private View cachedView;
 
     /** Creates the revision's ordered rows and material/size groups from GT's actual merged distribution. */
-    public ExVoidMinerFilter(long revision, ItemId[] ores) {
-        this(revision, ores, ExVoidMinerFilter::materialKey, Item::getIdFromItem);
+    public ExVoidMinerFilter(long revision, ItemId[] ores, ItemId[] sharedOres) {
+        this(revision, ores, sharedOres, ExVoidMinerFilter::materialKey, Item::getIdFromItem);
     }
 
     /** 将矿物识别和物品注册号查询与行索引分开，普通机槽号不受 EX 的同 meta 排序影响。 */
-    ExVoidMinerFilter(long revision, ItemId[] ores, Function<ItemStack, ?> materialGroup, ToIntFunction<Item> itemId) {
+    ExVoidMinerFilter(long revision, ItemId[] ores, ItemId[] sharedOres, Function<ItemStack, ?> materialGroup,
+        ToIntFunction<Item> itemId) {
         this.revision = revision;
         this.materialGroup = materialGroup;
         List<ItemId> ordered = new ArrayList<>();
         if (ores != null) ordered.addAll(Arrays.asList(ores));
         ordered.sort(Comparator.comparingInt(ItemId::metaData));
+        List<ItemId> shared = new ArrayList<>();
+        if (sharedOres != null) shared.addAll(Arrays.asList(sharedOres));
+        shared.sort(Comparator.comparingInt(ItemId::metaData));
         Map<ItemId, Integer> slots = new HashMap<>();
-        for (int slot = 0; slot < ordered.size(); slot++) slots.put(ordered.get(slot), slot);
+        for (ItemId ore : shared) slots.putIfAbsent(ore, slots.size());
+        sharedSize = slots.size();
+        for (ItemId ore : ordered) slots.putIfAbsent(ore, slots.size());
+        stickSize = slots.size();
         ordered.sort(
             Comparator.comparingInt(ItemId::metaData)
                 .thenComparingInt(ore -> itemId.applyAsInt(ore.item())));
@@ -191,10 +202,22 @@ public final class ExVoidMinerFilter {
         return active.contains(representatives.get(rowKeys.get(row)));
     }
 
-    /** 普通机按槽显示、按具体堆栈过滤；保留整表大小，不导出其他维度的勾选。 */
+    /** 当前有效勾选是否含普通机矿表没有的条目（贫矿），混选也算。普通机面板看不到它们，不能接受这样的数据棒。 */
+    boolean selectsExclusive(ItemStackHandler selected) {
+        return selectsExclusive(effectiveSelectionKeys(selected));
+    }
+
+    private boolean selectsExclusive(Set<ItemId> active) {
+        for (int row = 0; row < rows.size(); row++) {
+            if (stickSlots[row] >= sharedSize && isRowSelected(active, row)) return true;
+        }
+        return false;
+    }
+
+    /** 普通机按槽显示、按具体堆栈过滤；只勾普通矿时槽数与普通机一致，不导出其他维度的勾选。 */
     ItemStackHandler copySelection(ItemStackHandler selected) {
         Set<ItemId> active = effectiveSelectionKeys(selected);
-        ItemStackHandler result = new ItemStackHandler(rows.size());
+        ItemStackHandler result = new ItemStackHandler(selectsExclusive(active) ? stickSize : sharedSize);
         for (int row = 0; row < rows.size(); row++) {
             if (isRowSelected(active, row)) {
                 result.setStackInSlot(

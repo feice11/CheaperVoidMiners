@@ -41,9 +41,8 @@ import gtnhintergalactic.recipe.GasSiphonRecipes;
  * {@code GregTechAPI.sAfterGTPostload}（GT postInit 末尾）：
  * GT 地下流体表（GT preInit）、矿脉/贫矿世界生成表（{@code WorldgenGTOreLayer}/
  * {@code WorldgenGTOreSmallPieces}.sList，GT postInit 经 GTWorldgenloader 填充）与 GTNEI 维度显示方块
- * （其 init）此时均已就绪。与向 GT 虚空采矿机掉落表追加贫矿
- * （{@code VoidOreTableHelper#appendPoorOresToVoidMinerDropMaps}）互不依赖：
- * 木制采矿机奖池直接读取 WorldgenGTOreSmallPieces.sList，贫矿是否已追加进掉落表不影响奖池内容。
+ * （其 init）此时均已就绪。木制采矿机奖池直接读取
+ * WorldgenGTOreSmallPieces.sList，与虚空采矿机的矿表互不依赖。
  */
 public final class VmdOutputRecipeLoader {
 

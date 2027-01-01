@@ -6,12 +6,10 @@ import com.jdz.vmd.api.recipe.VmdRecipeMaps;
 import com.jdz.vmd.common.loaders.ItemRegistry;
 import com.jdz.vmd.common.loaders.RecipeLoader;
 import com.jdz.vmd.common.loaders.VmdOutputRecipeLoader;
-import com.jdz.vmd.common.tileentities.VoidOreTableHelper;
 
 import cpw.mods.fml.common.FMLLog;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
-import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import gregtech.api.GregTechAPI;
 
 public class CommonProxy {
@@ -38,15 +36,5 @@ public class CommonProxy {
         // GT5u 2.9 的钩子晚于普通模组的 postInit，可重试尚未注册的气体配方。
         VmdOutputRecipeLoader.registerSurfaceGasSiphonRecipes();
         FMLLog.log("CheaperVoidMiners", Level.INFO, "GT-PostLoad: NEI output recipes registered");
-    }
-
-    /**
-     * 在服务器启动时追加贫矿。BartWorks 在 loadComplete 重建矿表，提前追加会被覆盖。
-     * 不直接用 loadComplete：RFB 在 initializeMods 期间首次加载游戏逻辑类会崩溃。
-     */
-    public void serverStarting(FMLServerStartingEvent event) {
-        FMLLog.log("CheaperVoidMiners", Level.INFO, "ServerStarting: appending poor ores to the void miner drop maps");
-        VoidOreTableHelper.appendPoorOresToVoidMinerDropMaps();
-        FMLLog.log("CheaperVoidMiners", Level.INFO, "ServerStarting: poor ores appended to the void miner drop maps");
     }
 }

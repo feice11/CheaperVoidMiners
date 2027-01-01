@@ -2,6 +2,7 @@ package com.jdz.vmd.common.tileentities;
 
 import static net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -10,6 +11,8 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import org.junit.Test;
+
+import bwcrossmod.galacticgreg.MTEVoidMinerBase;
 
 /** 使用真实 NBT 验证数据棒维度、稀疏槽及无副作用的读写边界。 */
 public class ExFilterDataTest {
@@ -38,7 +41,7 @@ public class ExFilterDataTest {
     @Test
     public void roundTripDoesNotAliasSourceOrStickEvenWithoutWorldDefinition() {
         NBTTagCompound original = selection();
-        NBTTagCompound stick = ExFilterData.copy("Moon", original, true);
+        NBTTagCompound stick = ExFilterData.copy("Moon", original, true, false);
         assertEquals("Moon", stick.getString("dimension"));
         assertEquals("voidMiner", stick.getString("type"));
         assertTrue(stick.getBoolean("blacklist"));
@@ -54,9 +57,22 @@ public class ExFilterDataTest {
         assertEquals(selection(), stored);
     }
 
+    /** GT 和 GTNL 的普通矿机都先比较类型，不等于 voidMiner 就在改动过滤配置前返回。 */
+    @Test
+    public void exclusiveStickUsesATypeOnlyExAccepts() {
+        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), true, true);
+        assertEquals(ExFilterData.EX_DATA_IDENTIFIER, stick.getString("type"));
+        assertNotEquals(MTEVoidMinerBase.COPIED_DATA_IDENTIFIER, stick.getString("type"));
+        assertEquals(selection(), stick.getCompoundTag("selected"));
+        assertNotNull(ExFilterData.readSelection(stick, "Moon", null));
+        assertNull(ExFilterData.readSelection(stick, "Overworld", null));
+        stick.setString("type", "outputBus");
+        assertNull(ExFilterData.readSelection(stick, "Moon", null));
+    }
+
     @Test
     public void onlyEffectiveTableNameOrItsLegacyIdentifierMatches() {
-        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false);
+        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false, false);
         assertNotNull(ExFilterData.readSelection(stick, "Moon", "GC_Moon"));
         stick.setString("dimension", "GC_Moon");
         assertNotNull(ExFilterData.readSelection(stick, "Moon", "GC_Moon"));
@@ -70,15 +86,15 @@ public class ExFilterDataTest {
 
     @Test
     public void emptyMissingAndForeignDataAreNotSelections() {
-        assertNull(ExFilterData.copy(null, selection(), false));
-        assertNull(ExFilterData.copy("Moon", new NBTTagCompound(), false));
+        assertNull(ExFilterData.copy(null, selection(), false, false));
+        assertNull(ExFilterData.copy("Moon", new NBTTagCompound(), false, false));
         assertNull(ExFilterData.readSelection(null, "Moon", null));
         for (String key : new String[] { "type", "dimension", "selected", "blacklist" }) {
-            NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false);
+            NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false, false);
             stick.removeTag(key);
             assertNull(ExFilterData.readSelection(stick, "Moon", null));
         }
-        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false);
+        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false, false);
         stick.getCompoundTag("selected")
             .setTag("Items", new NBTTagList());
         assertNull(ExFilterData.readSelection(stick, "Moon", null));
@@ -86,7 +102,7 @@ public class ExFilterDataTest {
 
     @Test
     public void malformedSlotRejectsWholePasteAndLargeDeclaredSizeIsNotAllocated() {
-        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false);
+        NBTTagCompound stick = ExFilterData.copy("Moon", selection(), false, false);
         NBTTagCompound data = stick.getCompoundTag("selected");
         data.setInteger("Size", Integer.MAX_VALUE);
         assertEquals(

@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -139,32 +138,6 @@ public class ExMinerCycleTest {
         assertEquals("Moon", loaded.dimension);
         assertEquals(16, loaded.rolls);
         assertEquals(0, loaded.additionalRecipes());
-    }
-
-    @Test
-    public void externalRegistrationUsesActualTableIdentityIncludingExtraOnlyDimensions() {
-        Object base = new String("same content");
-        Object extra = new Object();
-        assertEquals(
-            "Actual",
-            ExMinerTables.registeredName(
-                Collections.singletonMap("Actual", base),
-                Collections.singletonMap("Extra", extra),
-                base,
-                extra));
-        assertEquals(
-            "Extra",
-            ExMinerTables.registeredName(
-                Collections.singletonMap("Actual", base),
-                Collections.singletonMap("Extra", extra),
-                new Object(),
-                extra));
-        assertNull(
-            ExMinerTables.registeredName(
-                Collections.singletonMap("Actual", base),
-                Collections.emptyMap(),
-                new String("same content"),
-                null));
     }
 
     @Test
