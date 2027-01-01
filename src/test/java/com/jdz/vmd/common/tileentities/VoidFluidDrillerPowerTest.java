@@ -1,6 +1,7 @@
 package com.jdz.vmd.common.tileentities;
 
 import static gregtech.api.enums.GTValues.V;
+import static gregtech.api.enums.GTValues.VP;
 import static gregtech.api.enums.VoltageIndex.HV;
 import static gregtech.api.enums.VoltageIndex.LV;
 import static gregtech.api.enums.VoltageIndex.MAX;
@@ -9,7 +10,9 @@ import static gregtech.api.enums.VoltageIndex.ULV;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -49,7 +52,7 @@ public class VoidFluidDrillerPowerTest {
         assertEquals(LV, tier(ULV, 8));
         assertEquals(LV, tier(LV, 2));
         assertEquals(LV, tier(MV, 1));
-        assertEquals(-64L, VoidFluidDrillerPower.signedEuPerTick(LV));
+        assertEquals(-60L, VoidFluidDrillerPower.signedEuPerTick(LV));
     }
 
     @Test
@@ -63,23 +66,23 @@ public class VoidFluidDrillerPowerTest {
     }
 
     @Test
-    public void allTiersStoreNegativePowerAndDrawTwoAmpsAtFullEfficiency() {
+    public void allTiersStoreNegativePowerAndDrawTwoPracticalAmpsAtFullEfficiency() {
         for (int effective = LV; effective <= MAX; effective++) {
             long euPerTick = VoidFluidDrillerPower.signedEuPerTick(effective);
-            assertEquals(-2L * V[effective], euPerTick);
-            assertEquals(2L * V[effective], VoidFluidDrillerPower.actualEuPerTick(euPerTick, 10_000));
-            assertEquals(4L * V[effective], VoidFluidDrillerPower.actualEuPerTick(euPerTick, 5_000));
-            assertEquals(-200L * V[effective], VoidFluidDrillerPower.cycleEnergy(euPerTick, 100));
+            assertEquals(-2L * VP[effective], euPerTick);
+            assertEquals(2L * VP[effective], VoidFluidDrillerPower.actualEuPerTick(euPerTick, 10_000));
+            assertEquals(4L * VP[effective], VoidFluidDrillerPower.actualEuPerTick(euPerTick, 5_000));
+            assertEquals(-200L * VP[effective], VoidFluidDrillerPower.cycleEnergy(euPerTick, 100));
         }
     }
 
     @Test
     public void maxTierKeepsLongPrecisionWithMaintenance() {
         long euPerTick = VoidFluidDrillerPower.signedEuPerTick(tier(MAX - 2, 32));
-        assertEquals(-4_294_967_280L, euPerTick);
-        assertEquals(4_294_967_280L, VoidFluidDrillerPower.actualEuPerTick(euPerTick, 10_000));
-        assertEquals(4_772_185_866L, VoidFluidDrillerPower.actualEuPerTick(euPerTick, 9_000));
-        assertEquals(42_949_672_800L, VoidFluidDrillerPower.actualEuPerTick(euPerTick, 0));
+        assertEquals(-4_026_531_824L, euPerTick);
+        assertEquals(4_026_531_824L, VoidFluidDrillerPower.actualEuPerTick(euPerTick, 10_000));
+        assertEquals(4_473_924_248L, VoidFluidDrillerPower.actualEuPerTick(euPerTick, 9_000));
+        assertEquals(40_265_318_240L, VoidFluidDrillerPower.actualEuPerTick(euPerTick, 0));
     }
 
     @Test
@@ -94,7 +97,7 @@ public class VoidFluidDrillerPowerTest {
         VoidFluidDrillerPower.recordCycle(recorder, euPerTick, ticks, null);
         for (long window : new long[] { 0, 1 }) {
             assertEquals(1, recorder.getStatsInDuration(window).data.size());
-            assertEquals(-429_496_728_000L, recorder.getStatsInDuration(window).data.get(RecordUtil.packEnergy()));
+            assertEquals(-402_653_182_400L, recorder.getStatsInDuration(window).data.get(RecordUtil.packEnergy()));
         }
     }
 
@@ -107,5 +110,55 @@ public class VoidFluidDrillerPowerTest {
             ArithmeticException.class,
             () -> VoidFluidDrillerPower.recordCycle(recorder, Long.MIN_VALUE / 2 - 1, 2, null));
         assertEquals(0, recorder.getStatsInDuration(0).data.size());
+    }
+
+    @Test
+    public void singleOrdinaryHatchSurvivesCableLoss() {
+        // LV 线损 1 EU：按标称电压扣电约 350 tick 后停机，按实用电压可持续运行。
+        assertTrue(survives(LV, 1, 2, 2, V[LV] - 1, 512 + 8 * V[LV], LV));
+        for (int nominal = LV; nominal < MAX; nominal++) {
+            // 实用电压为 LV 留 2 EU，更高档每档 ×4。
+            assertTrue(survives(nominal, 1, 2, 2, VP[nominal], 512 + 8 * V[nominal], nominal));
+        }
+        // LV 单仓线损超过 2 EU 仍不够，加第二个仓即可。
+        assertFalse(survives(LV, 1, 2, 2, V[LV] - 3, 512 + 8 * V[LV], LV));
+        assertTrue(survives(LV, 2, 2, 2, V[LV] - 3, 512 + 8 * V[LV], LV));
+    }
+
+    @Test
+    public void multiAmpHatchesKeepTheirTiersAndSurviveLoss() {
+        int[] amps = { 4, 16, 64 };
+        int[] tiers = { HV, HV + 1, HV + 2 };
+        for (int i = 0; i < amps.length; i++) {
+            int accepted = amps[i] + (amps[i] >> 2);
+            long capacity = 512 + 4 * V[HV] * amps[i];
+            assertTrue(survives(HV, 1, amps[i], accepted, VP[HV], capacity, tiers[i]));
+        }
+    }
+
+    /**
+     * 按 GT 收电规则逐 tick 模拟：仓未满时每 tick 收入不超过收电安培上限，机器按本档扣电。
+     * 从满仓运行一小时，供电净亏时必定耗尽。
+     */
+    private static boolean survives(int nominal, int hatches, long workingAmps, long acceptedAmps, long packet,
+        long capacity, int expectedTier) {
+        int effective = tier(nominal, hatches * workingAmps);
+        assertEquals(expectedTier, effective);
+        long draw = VoidFluidDrillerPower.actualEuPerTick(VoidFluidDrillerPower.signedEuPerTick(effective), 10_000);
+        long[] stored = new long[hatches];
+        Arrays.fill(stored, capacity);
+        for (int tick = 0; tick < 72_000; tick++) {
+            long remaining = draw;
+            for (int i = 0; i < hatches; i++) {
+                long drained = Math.min(stored[i], remaining);
+                stored[i] -= drained;
+                remaining -= drained;
+                if (stored[i] < capacity) {
+                    stored[i] += packet * Math.min(acceptedAmps, 1 + (capacity - stored[i]) / packet);
+                }
+            }
+            if (remaining > 0) return false;
+        }
+        return true;
     }
 }

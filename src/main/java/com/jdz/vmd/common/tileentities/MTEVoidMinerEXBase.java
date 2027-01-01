@@ -478,7 +478,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         setCycle(ExMinerCycle.IDLE);
         final int tier = getMaxEnergyHatchTier();
         if (tier < getMinTier()) {
-            return CheckRecipeResultRegistry.insufficientPower(ExMinerPower.baseEuPerTick(GTValues.V[getMinTier()]));
+            return CheckRecipeResultRegistry.insufficientPower(ExMinerPower.requiredEuPerTick(getMinTier()));
         }
         final boolean batch = isBatchModeEnabled();
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
@@ -537,7 +537,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
 
     private long cycleBaseEuPerTick() {
         if (mMaxProgresstime <= 0 || cycle.tier < 0) return 0;
-        return ExMinerPower.baseEuPerTick(GTValues.V[cycle.tier]);
+        return ExMinerPower.baseEuPerTick(cycle.tier);
     }
 
     /** 扫描仪、WAILA 和运行扣电共用同一 long 值。 */

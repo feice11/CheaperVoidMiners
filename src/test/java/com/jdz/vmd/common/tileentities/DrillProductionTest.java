@@ -139,6 +139,21 @@ public class DrillProductionTest {
     }
 
     @Test
+    public void onlyModelFourStopsAtTheTierWhereItsOutputIsCapped() {
+        for (int machine = 0; machine <= 4; machine++) {
+            for (int tier = LV; tier <= MAX; tier++) {
+                int useful = DrillProduction.usefulTier(machine, tier);
+                assertEquals(machine == 3 ? Math.min(tier, UMV) : tier, useful);
+                long amount = DrillProduction.fluidAmount(machine, useful, 4);
+                assertEquals(DrillProduction.fluidAmount(machine, tier, 4), amount);
+                // 再低一档就会减产，封顶没有牺牲产量。
+                assertTrue(DrillProduction.fluidAmount(machine, useful - 1, 4) < amount);
+            }
+            assertEquals(-1, DrillProduction.usefulTier(machine, -1));
+        }
+    }
+
+    @Test
     public void fractionalOutputIsFlooredOnlyAfterApplyingTheDrill() {
         // I 型 UEV 为 136687.5 mB，铁钻头将半毫桶补成整毫桶。
         assertEquals(136_687L, DrillProduction.fluidAmount(0, UEV, -1));
