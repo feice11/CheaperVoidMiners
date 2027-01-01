@@ -11,7 +11,7 @@ import gregtech.common.tileentities.machines.multi.drone.production.StatsBundle;
 public class DroneFluidStatsMixinTest {
 
     private static final long FLUID_KEY = 0x1000000100000000L;
-    /** 旧版 V 型 MAX 档装无尽钻头的单周期产量，用于回归验证历史累计值溢出。 */
+    /** 旧版满配时每次的产量，用来测试溢出。 */
     private static final long LEGACY_MAX_DRILL_CYCLE = 35_184_372_088_832_000L;
 
     private final StatsBundle stats = new StatsBundle();
@@ -51,7 +51,7 @@ public class DroneFluidStatsMixinTest {
         assertEquals(-300, stats.data.get(energyKey));
     }
 
-    /** JUnit 不加载 Mixin 转换器，直接运行注入回调和未取消时的原生合并。 */
+    /** JUnit 不会应用 Mixin，所以手动调用注入的方法。 */
     private void merge(long key, long amount) {
         mixin.data = stats.data;
         CallbackInfo callback = new CallbackInfo("merge", true);

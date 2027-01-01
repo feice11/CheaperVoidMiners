@@ -36,23 +36,22 @@ import gregtech.api.util.GTUtility;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 
 /**
- * GT 默认使用 MUI2；两种钻机在终端中显示服务端尚未交付的实际 mB 数。
- * 超过单个 FluidStack 上限的自管周期没有 GT 原生输出，终端另补一行流体信息。
+ * 两种钻机的终端界面，显示等待排出的流体。
+ * 单批产量超过 int 上限时 GT 不显示产物，这里补上一行。
  */
 final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
 
-    /** 与 GT 配方信息行的流体行尺寸一致。 */
+    /** 与 GT 的产物行尺寸相同。 */
     private static final int DISPLAY_ROW_PRODUCT_HEIGHT = 8;
     private static final int DISPLAY_ROW_RATE_HEIGHT = 6;
     private static final int DISPLAY_ROW_HEIGHT = DISPLAY_ROW_PRODUCT_HEIGHT + DISPLAY_ROW_RATE_HEIGHT + 1;
 
     private final LongSupplier remaining;
-    /** 自管周期的在制产物；不提供时（气体钻机）终端没有流体行。 */
+    /** 正在生产的流体。气体钻机不提供，也就没有这一行。 */
     @Nullable
     private final Supplier<DrillFluidOutput> inFlight;
     private final List<Function<PanelSyncManager, IWidget>> details = new ArrayList<>();
 
-    /** 仅有待排余量的机器。 */
     DrillOutputGui(MTEMultiBlockBase machine, LongSupplier remaining) {
         this(machine, remaining, null);
     }
@@ -63,7 +62,7 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
         this.inFlight = inFlight;
     }
 
-    /** 只同步服务端的选择标识，名称和整行文本均由客户端按当前语言解析。 */
+    /** 添加一行信息。服务端只同步标识，由客户端翻译。 */
     DrillOutputGui detail(String key, Supplier<String> source, Function<String, String> localize) {
         details.add(syncManager -> {
             StringSyncValue value = new StringSyncValue(source);
@@ -82,7 +81,6 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
         LongSyncValue pending = new LongSyncValue(remaining::getAsLong);
         syncManager.syncValue("vmdPendingOutput", pending);
         ListWidget<IWidget, ?> terminal = super.createTerminalTextWidget(syncManager, parent);
-        // 自管周期没有 GT 原生输出，在详情区前补充一行流体信息。
         if (inFlight != null) terminal.child(createInFlightFluidRow(syncManager, inFlight));
         for (var detail : details) terminal.child(detail.apply(syncManager));
         return terminal.child(
@@ -95,10 +93,7 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
                 .setEnabledIf(widget -> pending.getLongValue() > 0));
     }
 
-    /**
-     * 同步自管周期的流体与整周期产量。GT 只为原生输出生成配方信息行，自管周期没有原生输出，
-     * 仅在周期进行中（产量超过 int 上限）且流体已注册时显示，不与原生行重复。
-     */
+    /** 正在生产的流体和产量，只在超过 int 上限时显示，不与 GT 自己的产物行重复。 */
     private IWidget createInFlightFluidRow(PanelSyncManager syncManager, Supplier<DrillFluidOutput> source) {
         StringSyncValue fluidName = new StringSyncValue(() -> {
             DrillFluidOutput output = source.get();
@@ -122,7 +117,7 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
             .child(createHoverableTextForFluid(fluidName, amount, cycleTicks));
     }
 
-    /** 周期进行中才有有意义的速率；GT 的速率格式化不支持 0 tick。 */
+    /** GT 计算速度时不支持 0 tick，所以没有运行时不显示。 */
     private static boolean isSelfManagedCycle(StringSyncValue fluidName, LongSyncValue amount,
         IntSyncValue cycleTicks) {
         String name = fluidName.getStringValue();
@@ -131,7 +126,6 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
             && FluidRegistry.isFluidRegistered(name);
     }
 
-    /** 与 GT 配方信息行一致：14×14 图标，不显示数量，终端背景。 */
     private static FluidDisplayWidget createFluidDrawable(StringSyncValue fluidName) {
         return new FluidDisplayWidget().disableThemeBackground(true)
             .disableHoverThemeBackground(true)
@@ -142,7 +136,7 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
             .marginRight(2);
     }
 
-    /** 流体名与缩写配方产速，悬停显示完整周期产量、每秒速率和排放等待。 */
+    /** 流体名和产出速度，悬停显示完整数字。 */
     private static IWidget createHoverableTextForFluid(StringSyncValue fluidName, LongSyncValue amount,
         IntSyncValue cycleTicks) {
         var column = Flow.column()
@@ -184,7 +178,7 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
                 .trim());
     }
 
-    /** 客户端按同步的注册名还原 1 mB 展示栈；未注册流体返回 null，此时整行已隐藏。 */
+    /** 流体没有注册时返回 null。 */
     @Nullable
     private static FluidStack displayStack(String fluidName) {
         if (fluidName == null) return null;
@@ -192,13 +186,12 @@ final class DrillOutputGui extends MTEMultiBlockBaseGui<MTEMultiBlockBase> {
         return fluid == null ? null : new FluidStack(fluid, 1);
     }
 
-    /** 流体本地化名沿用 FluidStack 的本地化入口，与 GT 原生配方信息行一致。 */
     private static String fluidDisplayName(StringSyncValue fluidName) {
         FluidStack display = displayStack(fluidName.getStringValue());
         return display == null ? "" : display.getLocalizedName();
     }
 
-    /** 只读展示值：每次绘制按同步的注册名还原展示栈，在制流体换周期后无需重建界面。 */
+    /** 按同步来的流体名显示图标，换流体时不用重建界面。 */
     private static final class DisplayFluidValue implements IValue<FluidStack> {
 
         private final StringSyncValue fluidName;

@@ -7,7 +7,7 @@ import org.junit.Test;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.VoltageIndex;
 
-/** 核对 EX 能源仓折档后的 2A 实用电压耗电和 GT 维护效率修正。 */
+/** EX 的选档和耗电。 */
 public class ExMinerPowerTest {
 
     @Test

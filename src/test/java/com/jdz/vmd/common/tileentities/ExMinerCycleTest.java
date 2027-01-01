@@ -13,7 +13,7 @@ import org.junit.Test;
 
 import gregtech.api.enums.VoltageIndex;
 
-/** 直接验证开工快照、NBT 往返和未保存气体信息的旧档。 */
+/** 锁定的数据、存档读写和旧存档。 */
 public class ExMinerCycleTest {
 
     @Test

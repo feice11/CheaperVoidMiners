@@ -21,7 +21,7 @@ import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.View;
 
 import gregtech.api.util.GTUtility.ItemId;
 
-/** 直接驱动面板绑定的 MUI 值；连续点击期间不给客户端推送新快照。 */
+/** 连续点击时，每次点击都要发出请求。 */
 public class ExVoidMinerFilterPanelTest {
 
     @Test

@@ -13,12 +13,12 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 /**
- * 虚空流体钻机的五档机型。结构材料与机器档位由各机型指定，产量由 {@link MTEVoidFluidDrillerBase} 计算。
- * {@link IMetaTileEntity.SkipGenerateName} 不继承，各机型须显式标注才能使用 lang 显示名。
+ * 虚空流体钻机 I 至 V，这里只定义各机型的材料和电压档。
+ * {@link IMetaTileEntity.SkipGenerateName} 不会继承，每个类都要写，否则显示名不走语言文件。
  */
 public class MTEVoidFluidDrillers {
 
-    /** I 型（铁，LV）为 0 阶，机器倍率为 4^0 = 1。 */
+    /** 基础产量 ×1。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerIron extends MTEVoidFluidDrillerBase<VoidFluidDrillerIron> {
 
@@ -47,7 +47,7 @@ public class MTEVoidFluidDrillers {
 
         @Override
         protected int getControllerTextureIndex() {
-            // 投影仪要求 casingIndex > 0，ULV 贴图 ID 为 0，故提示用 LV 贴图；结构仍按 ULV 校验。
+            // ULV 的贴图编号是 0，投影仪不接受，所以用 LV 的贴图。结构仍要求 ULV。
             return Casings.LVMachineCasing.getTextureId();
         }
 
@@ -57,7 +57,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** II 型（钢，MV）为 1 阶，机器倍率为 4^1 = 4。 */
+    /** 基础产量 ×4。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerSteel extends MTEVoidFluidDrillerBase<VoidFluidDrillerSteel> {
 
@@ -95,7 +95,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** III 型（钛，HV）为 2 阶，机器倍率为 4^2 = 16。 */
+    /** 基础产量 ×16。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerTitanium extends MTEVoidFluidDrillerBase<VoidFluidDrillerTitanium> {
 
@@ -133,7 +133,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** IV 型（硅岩，LuV）为 3 阶，机器倍率为 4^3 = 64。无专用机壳，使用坚固钨钢机器机壳。 */
+    /** 基础产量 ×64。没有硅岩机械方块，用强化钨钢机械方块代替。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerNaquadah extends MTEVoidFluidDrillerBase<VoidFluidDrillerNaquadah> {
 
@@ -171,7 +171,7 @@ public class MTEVoidFluidDrillers {
         }
     }
 
-    /** V 型（无尽，UV）为 4 阶，机器倍率为 4^4 = 256。无专用机壳，使用中子素采矿机壳。 */
+    /** 基础产量 ×256。没有无尽机械方块，用中子采矿机械方块代替。 */
     @IMetaTileEntity.SkipGenerateName
     public static class VoidFluidDrillerInfinity extends MTEVoidFluidDrillerBase<VoidFluidDrillerInfinity> {
 

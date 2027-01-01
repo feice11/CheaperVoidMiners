@@ -12,10 +12,10 @@ import org.junit.Test;
 
 import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.View;
 
-/** 验证 EX 矿机完工时如何根据 GUI 的勾选项决定是否交付抽到的矿石。 */
+/** 黑白名单的判断。 */
 public class ExVoidMinerFilterKeepsByKeysTest {
 
-    /** 用两种矿物验证勾选多项时每项都参与匹配。 */
+    /** 两种矿石，检查每一项都生效。 */
     private static final List<Object> SELECTED = Arrays.asList("copper", "tin");
 
     @Test

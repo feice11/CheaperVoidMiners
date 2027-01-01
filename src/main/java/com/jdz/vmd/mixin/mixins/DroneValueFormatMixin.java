@@ -9,7 +9,7 @@ import com.jdz.vmd.mixin.DroneValueFormat;
 
 import gregtech.common.gui.modularui.multiblock.dronecentre.DroneCentreGuiUtil;
 
-/** 流体累计量饱和到 Long.MAX_VALUE 后，生产面板仍要能显示；只接管 GT 单位表越界的数值。 */
+/** 让生产面板能显示很大的数字，见 {@link DroneValueFormat}。 */
 @Mixin(value = DroneCentreGuiUtil.class, remap = false)
 public abstract class DroneValueFormatMixin {
 

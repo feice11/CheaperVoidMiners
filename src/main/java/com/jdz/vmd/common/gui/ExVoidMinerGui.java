@@ -18,14 +18,14 @@ import com.jdz.vmd.common.tileentities.MTEVoidMinerEXBase;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import gtneioreplugin.util.DimensionHelper;
 
-/** 内置 EX 直接复用多方块终端，隔离 GTNL 在普通矿机齿轮和弹窗中对矿表与 selected 的重写。 */
+/** EX 的终端界面。直接继承 GT 多方块终端而不是 GT 虚空矿机的界面，避开 GTNL 对后者的修改。 */
 public final class ExVoidMinerGui extends MTEMultiBlockBaseGui<MTEVoidMinerEXBase<?>> {
 
     public ExVoidMinerGui(MTEVoidMinerEXBase<?> miner) {
         super(miner);
     }
 
-    /** 在终端末尾追加维度覆写状态。服务端只同步原始值，由客户端按本地语言显示。 */
+    /** 在终端末尾显示目标维度。服务端只同步原始值，由客户端翻译。 */
     @Override
     protected ListWidget<IWidget, ?> createTerminalTextWidget(PanelSyncManager syncManager, ModularPanel parent) {
         ListWidget<IWidget, ?> list = super.createTerminalTextWidget(syncManager, parent);
@@ -44,7 +44,7 @@ public final class ExVoidMinerGui extends MTEMultiBlockBaseGui<MTEVoidMinerEXBas
         return list;
     }
 
-    /** 原始值为空串、带 ! 的警告键或维度缩写。 */
+    /** raw 是空串、维度缩写，或 {@code !} 加警告的 lang 键。 */
     private static String describeOverride(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         if (raw.startsWith("!")) return StatCollector.translateToLocal(raw.substring(1));
@@ -58,7 +58,7 @@ public final class ExVoidMinerGui extends MTEMultiBlockBaseGui<MTEVoidMinerEXBas
         return StatCollector.translateToLocal("vmd.gui.override.description") + displayName;
     }
 
-    /** 即使客户端没有本地矿表也显示齿轮；仅服务端刷新维度和勾选。 */
+    /** 客户端没有矿表，所以始终显示过滤按钮。 */
     @Override
     protected Flow createRightPanelGapRow(ModularPanel parent, PanelSyncManager syncManager) {
         IPanelHandler popup = syncManager

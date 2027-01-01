@@ -7,7 +7,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import gregtech.api.enums.VoltageIndex;
 
-/** EX 开工快照：完工和续跑不再读取可切换的批量开关或 GT 未持久化的气体状态。 */
+/** 一批生产开始时锁定的数据。之后换维度、切换批处理或读档都不影响这一批。 */
 final class ExMinerCycle {
 
     private static final String TIER = "vmd$exCycleEnergyTier";
@@ -18,15 +18,15 @@ final class ExMinerCycle {
     static final int BATCH_ROLLS = 16;
     static final ExMinerCycle IDLE = new ExMinerCycle(-1, 0, 0, null, false);
 
-    /** 2A 计费档；旧档缺失时由首次成功的结构校验补齐。 */
+    /** 运行的电压档。旧存档没有记录时，等结构检查通过后补上。 */
     final int tier;
-    /** 本周期的轮数，普通模式 1 轮，批量模式 16 轮。EX 各档每轮分别抽取 8、16、32 次。 */
+    /** 本批轮数，普通 1，批处理 16。 */
     final int rolls;
-    /** GT 实际扣气后的每轮原始总量，已包含机器 TIER_MULTIPLIER。ExMinerYield 计入 EX 倍率后再拆分到每次抽取。 */
+    /** 每轮产量，已含 GT 的机型和气体倍率，不含 EX 自己的倍率（见 {@link ExMinerYield}）。 */
     final int multiplier;
-    /** 实际抽矿表的注册名；仅空闲和未迁移的旧档没有记录。 */
+    /** 矿表注册名。空闲时，或旧存档没有记录时为 null。 */
     final String dimension;
-    /** 新版周期和未预记的 GTNL 旧批次在完工时补记，迁移后随周期持久化。 */
+    /** 完工时是否补记其余轮数。 */
     private final boolean countOnFinish;
 
     private ExMinerCycle(int tier, int rolls, int multiplier, String dimension, boolean countOnFinish) {
@@ -37,17 +37,20 @@ final class ExMinerCycle {
         this.countOnFinish = countOnFinish;
     }
 
-    /** 只在开工成功后捕获实际批量与耗气结果。 */
+    /** 开始成功、气体扣完之后调用。 */
     static ExMinerCycle start(int tier, boolean batch, int multiplier, String dimension) {
         return new ExMinerCycle(tier, batch ? BATCH_ROLLS : 1, multiplier, Objects.requireNonNull(dimension), true);
     }
 
-    /** GT 在 outputAfterRecipe 返回后统一计一次。 */
+    /** GT 完工时自己会记 1 次，这里补上其余轮数。 */
     int additionalRecipes() {
         return countOnFinish ? rolls - 1 : 0;
     }
 
-    /** 旧档不得用当前气仓补扣或追认加成；GT/GTNL 的批量周期分别为 160/128 tick。 */
+    /**
+     * 读取存档。旧存档缺少的数据按周期时长推断：GT 批处理为 160 tick，GTNL 为 128 tick。
+     * 缺少气体倍率时按没有气体处理，不再扣气。
+     */
     static ExMinerCycle load(NBTTagCompound tag, int duration, int minTier, int machineMultiplier) {
         if (duration <= 0) return IDLE;
         int tier = tag.getInteger(TIER);
@@ -58,45 +61,44 @@ final class ExMinerCycle {
         if (multiplier <= 0) multiplier = machineMultiplier;
         boolean hasRolls = tag.hasKey(ROLLS);
         String dimension = tag.getString(DIMENSION);
-        // GTNL 覆写失败时会回退到本地。实际表是注册名，不能当作维度缩写再次解析。
+        // GTNL 覆写失败时会退回所在维度。这里存的是矿表注册名，不是维度缩写。
         if (dimension.isEmpty() && !hasRolls && explicitMarker(tag).isEmpty()) {
             dimension = tag.getString("vmTweak$activeDropMapDimension");
         }
-        // 早期 GTNL 取消了 GT 设置 batchMultiplier 的逻辑；写入过轮数的中间版则已预记。
+        // 早期 GTNL 的批处理没有记录轮数，需要补记。存过轮数的版本在开始时已经记过。
         boolean countOnFinish = tag.getBoolean(COUNT_ON_FINISH) || (!hasRolls && duration == 128);
         return new ExMinerCycle(tier, rolls, multiplier, dimension.isEmpty() ? null : dimension, countOnFinish);
     }
 
-    /** 内置和独立版的显式 None 都表示所在维度，优先于 GTNL 的状态。 */
+    /** “None” 表示玩家没有覆写，和“没有记录”不同，优先于 GTNL 的记录。 */
     private static String explicitMarker(NBTTagCompound tag) {
         String marker = tag.getString("vmd$lastDimOverride");
         return marker.isEmpty() ? tag.getString("vmtweak$lastDimOverride") : marker;
     }
 
-    /** 仅在没有锁定矿表时解析旧覆写；中间版已记录轮数，GTNL 留存的请求和实际表均可能过期。 */
+    /** 旧存档里的维度缩写。存过轮数的版本不看 GTNL 的记录，它可能已经过期。 */
     static String legacyMarker(NBTTagCompound tag) {
         String marker = explicitMarker(tag);
         return marker.isEmpty() && !tag.hasKey(ROLLS) ? tag.getString("mLastDimensionOverride") : marker;
     }
 
-    /** 仅补缺失的计费档，不改已锁定的周期数据。 */
     ExMinerCycle resolveTier(int energyTier) {
         return tier < 0 && rolls > 0 ? new ExMinerCycle(energyTier, rolls, multiplier, dimension, countOnFinish) : this;
     }
 
-    /** 旧档仅允许首次补全矿表；重建结构或刷新槽位不能覆盖已付费的目标。 */
+    /** 只在没有记录时补上，不改已经锁定的维度。 */
     ExMinerCycle resolveDimension(String name) {
         return dimension == null && rolls > 0 && name != null
             ? new ExMinerCycle(tier, rolls, multiplier, name, countOnFinish)
             : this;
     }
 
-    /** 读档和缺表重试只查本批的注册名，不得用当前预览或其他可用表替代。 */
+    /** 只找本批的矿表，找不到就返回 null，不换成别的表。 */
     <T> T restoreTable(Function<String, T> registry) {
         return dimension == null ? null : registry.apply(dimension);
     }
 
-    /** 保存进行中的周期；空闲时清除复用标签中的上一批数据。 */
+    /** 空闲时要清掉标签里上一批的数据。 */
     void save(NBTTagCompound tag) {
         if (tier >= 0) tag.setInteger(TIER, tier);
         else tag.removeTag(TIER);

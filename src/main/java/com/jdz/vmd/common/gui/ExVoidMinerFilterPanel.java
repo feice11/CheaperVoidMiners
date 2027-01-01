@@ -39,20 +39,19 @@ import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.View;
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.util.GTUtility.ItemId;
 
-/** EX 内容挂进 GT 既有过滤弹窗：矿表变化时仅重建客户端矿石网格。 */
+/** EX 的过滤面板，外观沿用 GT。换矿表时只重建客户端的矿石网格。 */
 public final class ExVoidMinerFilterPanel {
 
-    /** 在 GT 子面板中注册一次且固定，不随行数变化。 */
     private static final String SYNC_KEY = "vmd$exFilter";
     private static final int SYNC_ID = 0;
-    /** 对齐 GT 的十列网格，同屏最多显示八行。 */
+    /** 与 GT 相同，每行 10 个，最多显示 8 行。 */
     private static final int COLUMNS = 10;
     private static final int VISIBLE_ROWS = 8;
     private static final int CELL_SIZE = 18;
 
     private ExVoidMinerFilterPanel() {}
 
-    /** 构建共享面板骨架：服务端不构建矿石控件，也不读客户端显示名。 */
+    /** 服务端不建矿石按钮，也不读取显示名。 */
     public static ModularPanel create(PanelSyncManager syncManager, IVoidMinerOverride miner) {
         StringValue search = new StringValue("");
         FilterSync sync = new FilterSync(miner, search);
@@ -69,7 +68,7 @@ public final class ExVoidMinerFilterPanel {
                                 new DynamicSyncedWidget<>().syncHandler(SYNC_KEY, SYNC_ID)
                                     .initialChild(createGridMessage("vmd.gui.filter.loading"))
                                     .onUpdateListener(widget -> {
-                                        // MUI 在 onOpen 期间（面板标记打开前）也会调 onUpdate。
+                                        // 面板打开之前，MUI 也会调用 onUpdate。
                                         if (widget.getPanel()
                                             .isOpen()) {
                                             widget.getDynamicSyncHandler();
@@ -93,7 +92,7 @@ public final class ExVoidMinerFilterPanel {
             .coverChildren();
     }
 
-    /** 加载/空表提示与真实矿石网格同宽。 */
+    /** 提示文字占满网格宽度。 */
     private static IWidget createGridMessage(String key) {
         return IKey.lang(key)
             .color(Color.WHITE.main)
@@ -101,7 +100,6 @@ public final class ExVoidMinerFilterPanel {
             .width(CELL_SIZE * COLUMNS);
     }
 
-    /** 空表提示或按指定 revision 构建行，不新增任何同步注册。 */
     private static IWidget createOreGrid(FilterSync sync, StringValue search, View table) {
         if (table.rows.isEmpty()) return createGridMessage("vmd.gui.filter.no_ores");
         int rowCount = (table.rows.size() + COLUMNS - 1) / COLUMNS;
@@ -117,7 +115,7 @@ public final class ExVoidMinerFilterPanel {
             .height(CELL_SIZE * Math.min(rowCount, VISIBLE_ROWS));
     }
 
-    /** 快照只用于显示。回包前多次点击会给 setter 相同的值，但每次都必须发送一次切换。 */
+    /** 显示值来自服务端。回包到达之前连点几次，setter 收到的值都一样，所以每次点击都发一次切换请求。 */
     static BoolValue.Dynamic toggle(Supplier<View> view, int row, Consumer<Operation> request) {
         if (row == -1) {
             return new BoolValue.Dynamic(() -> view.get().blacklist, ignored -> request.accept(Operation.TOGGLE_MODE));
@@ -128,7 +126,7 @@ public final class ExVoidMinerFilterPanel {
             ignored -> request.accept(Operation.TOGGLE));
     }
 
-    /** 捕获该行的表 revision：控件永远不会把行号重绑到别的表。 */
+    /** 按钮记住建表时的版本号，换表后点击旧按钮会被服务端拒绝。 */
     private static ToggleButton createOreButton(FilterSync sync, StringValue search, View table, int row) {
         ItemStack stack = table.rows.get(row)
             .getItemStack();
@@ -149,7 +147,7 @@ public final class ExVoidMinerFilterPanel {
                         .toLowerCase(Locale.ROOT)));
     }
 
-    /** 保留 GT 的虚空/不虚空物品提示，按最近收到的模式显示。 */
+    /** 显示这种矿石会保留还是销毁。 */
     private static void describeOre(RichTooltip tooltip, ItemStack stack, boolean keep) {
         tooltip.addFromItem(stack);
         tooltip.addLine(
@@ -157,7 +155,7 @@ public final class ExVoidMinerFilterPanel {
         tooltip.setAutoUpdate(true);
     }
 
-    /** 复用 GT 既有的模式与批量按钮：唯一副作用是发送动作请求。 */
+    /** 黑白名单、全选和全不选按钮，只负责发请求。 */
     private static Flow createControls(FilterSync sync) {
         return Flow.column()
             .child(
@@ -198,36 +196,35 @@ public final class ExVoidMinerFilterPanel {
             .coverChildren();
     }
 
-    /** 单向传输权威快照，反向传输带 revision 的动作请求。 */
+    /** 服务端发送完整状态，客户端发送带版本号的操作请求。 */
     private static final class FilterSync extends SyncHandler<FilterSync> implements IDynamicSyncNotifiable {
 
-        /** 包类型区分：任何一侧都不接受对侧的消息形状。 */
+        /** 包类型。 */
         private static final int SNAPSHOT = 0;
         private static final int EDIT = 1;
         private static final int REQUEST = 2;
-        /** 仅在等待首份快照时每秒重发一次请求。 */
+        /** 等待首份状态时，每秒重发一次请求。 */
         private static final int REQUEST_RETRY_TICKS = 20;
         private static final Operation[] OPERATIONS = Operation.values();
 
-        /** 服务端权威：解析当前 revision 并校验全部过滤变更。 */
         private final IVoidMinerOverride miner;
-        /** 仅客户端使用的文本；新矿石网格替换旧网格时复用。 */
+        /** 搜索框内容，仅客户端使用。换网格时沿用。 */
         private final StringValue search;
-        /** 网络到 UI 的交接位；null 表示本次打开尚未收到完整快照。 */
+        /** 网络线程收到、尚未显示的状态。null 表示还没收到。 */
         private volatile View latestSnapshot;
-        /** 在 UI 线程应用的快照；控件不直接读网络交接位。 */
+        /** 正在显示的状态，只在 UI 线程读写。 */
         private View view = View.EMPTY;
-        /** 缓存网格是否需要先回到加载提示，等待新视图。 */
+        /** 下次刷新前是否先显示“正在加载”。 */
         private boolean resetGrid;
-        /** 距下次允许发送快照请求的客户端 tick 数。 */
+        /** 再过多少 tick 可以重发请求。 */
         private int ticksUntilRequest;
-        /** 本次面板打开期间最后发送的快照；null 保证重开时强制新快照。 */
+        /** 本次打开面板后最后发出的状态。null 表示必须重发。 */
         private View sent;
-        /** 上次推送时的拒绝纪元；纪元前进说明请求被拒，需再次纠偏客户端。 */
+        /** 上次发送时的拒绝次数。次数变了说明有操作被拒，需要重发。 */
         private int sentEpoch;
-        /** 网络线程上合并只读请求，不触碰机器。 */
+        /** 网络线程只做标记，由主线程发送。 */
         private final AtomicBoolean resendRequested = new AtomicBoolean();
-        /** MUI 回调：在既有面板内替换并初始化网格子树。 */
+        /** 替换网格控件的 MUI 回调。 */
         private Consumer<IWidget> updateGrid;
 
         private FilterSync(IVoidMinerOverride miner, StringValue search) {
@@ -252,11 +249,10 @@ public final class ExVoidMinerFilterPanel {
 
         @Override
         public void attachDynamicWidgetListener(Consumer<IWidget> listener) {
-            // MUI 在控件初始化期间调用，先于既有子控件初始化。
             updateGrid = listener;
         }
 
-        /** 仅在面板控件就绪后应用快照并发送首视图请求。 */
+        /** 面板就绪后才显示新状态，并发出首次请求。 */
         private void updateClientGrid() {
             if (!getSyncManager().isClient()) return;
             View next = latestSnapshot;
@@ -280,15 +276,13 @@ public final class ExVoidMinerFilterPanel {
             if (replacedTable) updateGrid.accept(createOreGrid(this, search, next));
         }
 
-        /**
-         * 发布首视图、后续变化、请求的重发，或动作被拒后的纠偏推送。
-         */
+        /** 状态有变化、客户端重新请求或操作被拒时发送。 */
         @Override
         public void detectAndSendChanges(boolean init) {
             boolean resend = resendRequested.getAndSet(false);
             View next = miner.vmd$getExFilterView();
             int epoch = miner.vmd$getExFilterSyncEpoch();
-            // 请求被拒时服务端视图可能不变，仍需通过纪元向客户端重推权威快照。
+            // 操作被拒时服务端状态可能没变，仍要重发，让客户端改回来。
             if (!init && !resend && epoch == sentEpoch && next.equals(sent)) return;
             syncToClient(SNAPSHOT, buffer -> {
                 buffer.writeLong(next.revision);
@@ -306,7 +300,7 @@ public final class ExVoidMinerFilterPanel {
             sentEpoch = epoch;
         }
 
-        /** 只发送定长动作数据：不携带客户端提供的物品身份或勾选状态。 */
+        /** 只发版本号、行号和操作，不发物品。 */
         private void request(long revision, int row, Operation operation) {
             if (revision == View.EMPTY.revision) return;
             sync(EDIT, buffer -> {
@@ -322,7 +316,7 @@ public final class ExVoidMinerFilterPanel {
             long revision = buffer.readLong();
             boolean blacklist = buffer.readBoolean();
             int count = buffer.readVarIntFromBuffer();
-            // 每行至少消耗：物品 ID 变长字节 ×1、元数据 ×4、NBT 长度 ×2、勾选位 ×1。
+            // 每行至少占 8 字节：物品编号 1，元数据 4，NBT 长度 2，勾选 1。
             if (count < 0 || count > buffer.readableBytes() / 8) {
                 throw new IOException("Invalid EX filter row count: " + count);
             }

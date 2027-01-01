@@ -12,7 +12,7 @@ import net.minecraft.item.ItemStack;
 
 import org.junit.Test;
 
-/** 用局部物品替代 GT 注册表，实际验证普通总线、控制器和 ME 混排时的选择与引用。 */
+/** 普通总线、控制器和 ME 混在一起时，取到正确的编程电路和物品。 */
 public class IntegratedCircuitInputsTest {
 
     private final Item circuit = new Item();

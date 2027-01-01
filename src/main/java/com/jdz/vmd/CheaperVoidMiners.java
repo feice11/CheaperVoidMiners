@@ -26,15 +26,10 @@ public class CheaperVoidMiners {
     @SidedProxy(clientSide = "com.jdz.vmd.ClientProxy", serverSide = "com.jdz.vmd.CommonProxy")
     public static CommonProxy proxy;
 
-    /**
-     * FML 默认握手不拒绝只在客户端安装的模组。本模组的 MTE 复用 GT 方块 ID，
-     * 也不会触发 ID 映射拒连，因此显式要求两端安装同版本。
-     */
+    /** 要求两端安装相同版本。FML 默认不会拒绝只有一端安装的情况。 */
     @NetworkCheckHandler
     public boolean checkModList(Map<String, String> remoteModList, Side side) {
-        // remoteModList 为对端 modid→version 映射（side=对端侧），版本取自 Tags.VERSION——与构建产物
-        // mcmod.info 的 ${modVersion} 同源；版本不符直接拒绝（fail fast，无兜底）。单机内嵌连接的握手
-        // 仍会调用本方法，但两端同 JVM 同版本，恒通过。
+        // 参数是对方的模组列表。
         return Tags.VERSION.equals(remoteModList.get(MODID));
     }
 

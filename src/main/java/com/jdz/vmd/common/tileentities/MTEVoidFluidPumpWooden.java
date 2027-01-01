@@ -19,13 +19,10 @@ import gregtech.api.recipe.RecipeMap;
 import gregtech.api.render.TextureFactory;
 
 /**
- * 木制虚空流体泵：无电力木制机器，将主世界地下流体抽入内部输出储罐。
- * 电路选择：必须放入编程电路（配置 1..N）选定主世界流体候选列表第 N 项流体
- * （候选经 VoidFluidTableHelper 规范排序，与 NEI 展示同源同序）；
- * 未插入电路、配置 0 或超出范围时静默待机。
- * 储罐不混流体；罐满或流体不兼容时停滞，直到被任意非正面方向的管道抽出。
+ * 木质虚空流体泵，抽取主世界的地下流体，存在自己的储罐里。
+ * 用编程电路选择流体，编号的顺序与 NEI 相同。没有电路或编号无效时不工作。
  */
-// 跳过 GT 区域名注册，显示名来自 lang 键。
+// 显示名走语言文件。
 @IMetaTileEntity.SkipGenerateName
 public class MTEVoidFluidPumpWooden extends MTEVoidWoodenBase {
 
@@ -49,7 +46,7 @@ public class MTEVoidFluidPumpWooden extends MTEVoidWoodenBase {
         return VmdRecipeMaps.voidFluidDrillerRecipes;
     }
 
-    // ==== 储罐配置：唯一储罐即输出储罐，不从外部注入 ====
+    // ==== 储罐 ====
 
     @Override
     public boolean canTankBeFilled() {
@@ -85,7 +82,6 @@ public class MTEVoidFluidPumpWooden extends MTEVoidWoodenBase {
             return DID_NOT_FIND_RECIPE;
         }
 
-        // 必须由编程电路（配置 1..N）选定流体：未插入电路、配置 0 或超出范围时静默待机。
         final int config = readCircuitConfig();
         if (config < 1 || config > candidates.size()) return DID_NOT_FIND_RECIPE;
         final Fluid fluid = candidates.get(config - 1)
@@ -93,7 +89,7 @@ public class MTEVoidFluidPumpWooden extends MTEVoidWoodenBase {
         if (fluid == null) return DID_NOT_FIND_RECIPE;
 
         final FluidStack output = new FluidStack(fluid, PRODUCTION_AMOUNT_MB);
-        // canOutput 拒绝满罐，以及储罐仍留有其他流体时的流体切换。
+        // 储罐已满，或还有另一种流体。
         if (!canOutput(output)) return DID_NOT_FIND_RECIPE;
 
         mOutputFluid = output;
@@ -109,7 +105,7 @@ public class MTEVoidFluidPumpWooden extends MTEVoidWoodenBase {
             .build();
     }
 
-    // ==== 提示信息：静态规则 + 实时流体选择状态行 ====
+    // ==== 提示 ====
 
     @Override
     public String[] getDescription() {

@@ -74,12 +74,8 @@ import gtneioreplugin.plugin.item.ItemDimensionDisplay;
 import gtneioreplugin.util.DimensionHelper;
 
 /**
- * Void Fluid Driller（虚空流体钻机）基类：多方块控制器，无需钻井管道、不耗尽区块矿脉，
- * 五型均按有效档实用电压满效率 2A 从 GT 地下流体表抽取已配置维度的流体
- * （对比原版 {@code MTEOilDrillBase}）。
- * 结构为 {@code MTEDrillerBase} 的 1:1 复刻（3x3x7）；星球/流体/钻头选择见 {@link #createTooltip()}。
- *
- * @param <T> 泛型多方块基类的自身类型
+ * 虚空流体钻机的基类，结构与 GT 的 {@code MTEDrillerBase} 相同。
+ * 从 GT 的地下流体表取得流体，不消耗区块储量。产量见 {@link DrillProduction}，供电见 {@link ExMinerPower}。
  */
 @IMetaTileEntity.SkipGenerateDescription
 public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<T>>
@@ -91,16 +87,13 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
 
     protected static final String STRUCTURE_PIECE_MAIN = "main";
 
-    /** 机器档阶梯（GT 电压索引 LV..UV），只确定机器阶级；电压加成另按实际供电档位计算。 */
+    /** 五种机型对应的电压档，只决定基础产量。 */
     private static final int[] TIER_LADDER = { LV, MV, HV, LuV, UV };
 
-    /**
-     * 产物账目：不超过单个 FluidStack 上限的周期沿用 GT 原生输出；更大的周期记为在制产量，完工后分片交付。
-     * 待排队列另兼容旧存档的 long 在制产量。
-     */
+    /** 单批产量超过 int 上限时，由它代替 mOutputFluids 记录。完工后所有流体都经它排出。 */
     private final PendingDrillOutputs outputs = new PendingDrillOutputs("vmdDrillerInFlight", "vmdDrillerPending");
 
-    // GUI 显示状态，在 drawTexts() 中通过 FakeSyncWidget 同步。
+    // 旧界面显示用，在 drawTexts() 中同步。
     private String displayDimensionAbbr = "";
     private String displayFluidKey = "";
     private String displayDrillMaterial = "";
@@ -117,25 +110,24 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         casingTextureIndex = getControllerTextureIndex();
     }
 
-    // ==== 阶段配置，由五台具体机器各自实现 ====
+    // ==== 各机型的参数 ====
 
     public abstract ItemList getCasingBlock();
 
     public abstract Materials getFrameMaterial();
 
-    /** 机器档位（LV..UV，即 {@link #TIER_LADDER} 的五档）；决定产量公式的机器档项（EU/t 不随机器档位，见 checkProcessing）。 */
+    /** 机型对应的电压档，不影响耗电。 */
     protected abstract int getMinTier();
 
     /**
-     * 控制器正面贴图索引，兼作仓体基础机壳贴图。实现须取自 {@code Casings.XxxCasing.getTextureId()}：
-     * {@code GTUtility.getCasingTextureIndex} 对 meta 0 的层级机壳返回 0，违反
-     * {@code casingIndex > 0} 契约（结构投影仪构建即抛 IllegalArgumentException）。
+     * 控制器和仓室的贴图编号，用 {@code Casings.XxxCasing.getTextureId()} 取得。
+     * 不能用 {@code GTUtility.getCasingTextureIndex}，它对部分机械方块返回 0，投影仪会报错。
      */
     protected abstract int getControllerTextureIndex();
 
-    // ==== 结构：MTEDrillerBase 1:1 复刻，机壳/框架随阶段变化 ====
+    // ==== 结构 ====
 
-    /** 结构定义按具体类仅构建一次并缓存（GT5u MTEDrillerBase 约定）；蓝图投影仪等外部调用方会高频读取。 */
+    /** 每种机型只建一次结构定义，投影仪等会频繁读取。 */
     private static final Map<Class<?>, IStructureDefinition<?>> STRUCTURE_DEFINITIONS = new ConcurrentHashMap<>();
 
     @Override
@@ -191,31 +183,28 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     public void checkMachine(IGregTechTileEntity aBaseMetaTileEntity, ItemStack aStack, List<StructureError> errors) {
         if (!checkPiece(STRUCTURE_PIECE_MAIN, 1, 6, 0, errors)) return;
         checkHatches(errors);
-        // 最低要求为有效 LV 2A，一个普通 LV 仓（2A）即可满足。
+        // 一个普通 LV 能源仓（2A）就够。
         if (getMaxEnergyHatchTier() < LV) {
             errors.add(StructureErrors.energyHatchTierTooLow(LV));
         }
     }
 
     protected void checkHatches(List<StructureError> errors) {
-        // checkHasAnyEnergy：普通仓与异构仓（多安/无线/激光隧道）任一非空即通过，仅摆异构仓不误报。
+        // 普通或多安能源仓有一个就行。
         checkHasAnyEnergy(errors);
         checkOneMaintenanceHatch(errors);
         checkHasOutputHatch(errors);
         checkHasInputBus(errors);
     }
 
-    /**
-     * 允许摆入结构槽位的仓体类型：能源仓（含多安/无线/激光隧道）、输出仓、输入/输出总线与维护仓。
-     * 不含流体输入仓——本机直接从地下流体表抽取，不接收任何外部流体。
-     */
+    /** 本机不需要输入仓。 */
     protected List<IHatchElement<? super T>> getAllowedHatches() {
         return ImmutableList.of(OutputHatch, InputBus, OutputBus, Maintenance, Energy.or(ExoticEnergy));
     }
 
     @Override
     protected IAlignmentLimits getInitialAlignmentLimits() {
-        // 不可旋转、不得朝上/朝下，与 MTEDrillerBase 一致。
+        // 与 MTEDrillerBase 相同，不能旋转，也不能朝上或朝下。
         return (d, r, f) -> (d.flag & (ForgeDirection.UP.flag | ForgeDirection.DOWN.flag)) == 0 && r.isNotRotated()
             && !f.isVerticallyFliped();
     }
@@ -246,7 +235,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return new ITexture[] { getCasingTextureForId(casingTextureIndex) };
     }
 
-    // ==== 配方逻辑 ====
+    // ==== 运行 ====
 
     @Override
     public void saveNBTData(NBTTagCompound tag) {
@@ -257,10 +246,10 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     @Override
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
-        // 两层父类从同一键分别读 int 和 long。保留 lEUt，清除截断的 mEUt，避免 GT 重复记能。
+        // GT 的两层父类从同一个键分别读出 int 和 long。清掉 int，避免耗电统计两次。
         mEUt = 0;
         outputs.load(tag);
-        // 同时保存了两种表示时（旧存档），以完整的 long 产量为准，避免 GT 抢先统计并交付旧数组。
+        // 旧存档可能两种产量都有，以 long 为准，避免重复输出。
         if (outputs.hasInFlight()) mOutputFluids = null;
     }
 
@@ -274,14 +263,14 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
     @Override
     protected void runMachine(IGregTechTileEntity tile, long tick) {
         super.runMachine(tile, tick);
-        // 禁用新配方时也重试。完工钩子若已排过，本 tick 不再获得第二份预算。
+        // 关机后也要继续排出。同一 tick 内只会排一次。
         if (!outputs.isEmpty() && outputs.drain(tick, getOutputHatches())) {
             markDirty();
             if (outputs.isEmpty()) scheduleRecipeCheckImmediate();
         }
     }
 
-    /** GT 已统计原生流体，将其一次性转入待排队列，不再调用父类向仓输出。 */
+    /** GT 已经统计过产量，这里只接管输出。 */
     @Override
     protected boolean addFluidOutputs(@NotNull FluidStack[] outputFluids) {
         outputs.complete(outputFluids, protectsExcessFluid());
@@ -290,17 +279,17 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
 
     @Override
     protected void outputAfterRecipe() {
-        // 每个周期仅完工时记一次能耗，待排重试不参与统计。
+        // 每次运行只记录一次，继续排出时不再记录。
         recordProduction(outputs.finish(protectsExcessFluid()));
         lEUt = 0;
-        // GT 随即检查下一轮配方；仓可接收时不额外插入空闲 tick。
+        // GT 马上会检查下一次运行，先排出可以省下一个空闲 tick。
         if (!outputs.isEmpty()) {
             outputs.drain(getBaseMetaTileEntity().getTimer(), getOutputHatches());
             markDirty();
         }
     }
 
-    /** 与 GT 原生流体统计使用同一个维护仓连接的无人机中心。 */
+    /** 向维护仓连接的无人机中心补记。 */
     private void recordProduction(@Nullable DrillFluidOutput completed) {
         if (mMaintenanceHatches.isEmpty() || !(mMaintenanceHatches.get(0) instanceof MTEHatchDroneDownLink link)) {
             return;
@@ -320,13 +309,12 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
 
     @Override
     public @NotNull CheckRecipeResult checkProcessing() {
-        // 只有通过全部开工检查的新周期才设置功率和时长。
         lEUt = 0;
         mMaxProgresstime = 0;
         if (!outputs.isEmpty()) {
             return SimpleCheckRecipeResult.ofFailure("vmd_output_full");
         }
-        // 每次检查只取一次快照，避免结构校验后能源仓失效导致负下标或产量与耗电档位不一致。
+        // 只读取一次，避免中途能源仓变化，使产量和耗电不一致。
         final int energyTier = DrillProduction.usefulTier(getMachineRung(), getMaxEnergyHatchTier());
         if (!DrillProduction.hasPowerTier(energyTier)) {
             return CheckRecipeResultRegistry.insufficientPower(ExMinerPower.requiredEuPerTick(LV));
@@ -338,14 +326,13 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
             return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("vmd_no_fluid_data");
         }
 
-        // 电路配置 1..N 选择候选列表第 N 项，顺序与 NEI 一致。
+        // 编号的顺序与 NEI 相同。
         final List<ItemStack> inputs = IntegratedCircuitInputs.busInputs(getStoredInputs(), getControllerSlot());
         final int circuitConfig = IntegratedCircuitInputs.readFirstConfig(inputs);
         if (circuitConfig < 1) {
             return SimpleCheckRecipeResult.ofFailure("vmd_circuit_required");
         }
         if (circuitConfig > candidates.size()) {
-            // 与"未插电路"区分，给出针对性提示。
             return SimpleCheckRecipeResult.ofFailure("vmd_circuit_out_of_range");
         }
         final GTUOFluid selectedFluid = candidates.get(circuitConfig - 1);
@@ -353,20 +340,19 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
 
         final DrillSelection drill = DrillSelection.findDrill(inputs);
         final long amount = computeOutputAmount(energyTier, drill == null ? -1 : drill.rung);
-        // 整周期可能超过单仓上限，两种周期都只要求真实仓能接收 1 mB。
+        // 能装下 1 mB 就可以启动。
         if (protectsExcessFluid() && !DrillFluidOutput.hasSpace(fluid, getOutputHatches())) {
             return SimpleCheckRecipeResult.ofFailure("vmd_output_full");
         }
 
         if (amount <= Integer.MAX_VALUE) {
-            // 单个 FluidStack 可表示时沿用 GT 原生周期：统计、GUI、WAILA 与 GT 存档均读取这同一笔周期产量。
+            // 不超过 int 上限时交给 GT，统计和界面都由 GT 处理。
             mOutputFluids = new FluidStack[] { new FluidStack(fluid, (int) amount) };
         } else {
-            // 超过 int 上限：整周期产量由控制器自管，完工后分片交付并补记流体。
             mOutputFluids = null;
             outputs.start(new FluidStack(fluid, 1), amount);
         }
-        // 负值表示耗电。MAX 2A 为 4,026,531,824 EU/t，必须全程使用 long。
+        // 负数表示耗电。MAX 的 2A 超过 int，必须用 long。
         lEUt = VoidFluidDrillerPower.signedEuPerTick(energyTier);
         mMaxProgresstime = CYCLE_TICKS;
         mEfficiency = getCurrentEfficiency(null);
@@ -377,7 +363,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         displayFluidKey = fluid.getUnlocalizedName();
         displayDrillMaterial = drill == null ? "" : drill.materialName;
 
-        // 周期成功启动时才判定消耗；须在配方窗口内扣减，ME 总线关窗时结算差额（见 DrillSelection）。
+        // 必须在配方处理期间消耗，见 DrillSelection。
         if (drill != null) {
             drill.consumeIfRolled(DRILL_CONSUMPTION_CHANCE, this);
         }
@@ -385,34 +371,31 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return SimpleCheckRecipeResult.ofSuccess("vmd_drilling");
     }
 
-    /** 运行扣电、扫描仪和 WAILA 共用原有的整数维护公式，最低按 10% 效率扣电。 */
     @Override
     protected long getActualEnergyUsage() {
         return VoidFluidDrillerPower.actualEuPerTick(lEUt, mEfficiency);
     }
 
-    /** 以 long 计算完整周期产量；不超过 int 上限时才转换为 GT 原生输出。 */
     protected long computeOutputAmount(int energyTier, int drillRung) {
         return DrillProduction.fluidAmount(getMachineRung(), energyTier, drillRung);
     }
 
-    // ==== 维度、流体、能源仓与钻头的解析辅助 ====
+    // ==== 读取维度、能源仓和机型 ====
 
-    /** 有效电压档：普通仓与异构仓统一折算，无有效仓 -1（见 {@link EnergyHatchTiers}）；产量电压项与耗电均消费本档。 */
+    /** 能持续供应 2A 的最高电压档，没有时为 -1。 */
     private int getMaxEnergyHatchTier() {
         return EnergyHatchTiers.effectiveTier(mEnergyHatches, mExoticEnergyHatches);
     }
 
-    /** 机器档位：本机 {@link #getMinTier()} 在 {@link #TIER_LADDER} 中的位置（LV=0..UV=4）。 */
+    /** 机型的阶级，从 0 开始。 */
     private int getMachineRung() {
         for (int rung = 0; rung < TIER_LADDER.length; rung++) {
             if (getMinTier() == TIER_LADDER[rung]) return rung;
         }
-        // 五台具体机器的 getMinTier() 均取自 TIER_LADDER，此分支不可达；触发即为档位配置错误。
         throw new IllegalStateException("Machine tier is not on the driller tier ladder: " + getMinTier());
     }
 
-    /** 目标维度：控制器槽位的维度显示方块优先，无效物品忽略后回退机器所在维度。 */
+    /** 控制器槽里的维度方块优先，没有或无效时用所在维度。 */
     @Nullable
     protected GTUODimension resolveTargetDimension() {
         final ItemStack planet = getControllerSlot();
@@ -428,7 +411,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return VoidFluidTableHelper.getAbbrOfDimension(dimension);
     }
 
-    // ==== GUI 与工具提示 ====
+    // ==== 界面和提示 ====
 
     @Override
     protected void drawTexts(DynamicPositionedColumn screenElements, SlotWidget inventorySlot) {
@@ -462,7 +445,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
             .widget(new FakeSyncWidget.StringSyncer(() -> displayDrillMaterial, val -> displayDrillMaterial = val));
     }
 
-    /** 星球行：所选维度的本地化名称，或机器所在维度的名称。 */
+    /** 没有指定维度时显示所在维度。 */
     private String resolvePlanetDisplayName(String displayDimensionAbbr) {
         if (!displayDimensionAbbr.isEmpty()) {
             final String internal = DimensionHelper.ABBR_TO_INTERNAL.get(displayDimensionAbbr);
@@ -474,10 +457,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return StatCollector.translateToLocal("vmd.gui.planet.unknown");
     }
 
-    /**
-     * 流体行的同步源。displayFluidKey 不入存档，自管周期在重载后没有原生输出可读，
-     * 此时回退到在制流体的注册名，避免流体行误显示为"无"。
-     */
+    /** displayFluidKey 不存档，读档后从正在生产的流体取得，避免显示成“无”。 */
     private String fluidDisplayKey() {
         if (!displayFluidKey.isEmpty()) return displayFluidKey;
         final DrillFluidOutput inFlight = outputs.inFlight();
@@ -486,13 +466,12 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
                 .getUnlocalizedName();
     }
 
-    /** 流体行：本周期由编程电路选定的流体本地化名称；机器尚未运行时显示"无"。 */
     private String resolveFluidDisplayName(String displayFluidKey) {
         if (displayFluidKey.isEmpty()) return StatCollector.translateToLocal("vmd.gui.fluid.none");
         return StatCollector.translateToLocal(displayFluidKey);
     }
 
-    /** 钻头行：总线中钻头的材质名称与阶级加成（x2^(阶级+1)），或"无"标签。 */
+    /** 材质名和产量倍率。 */
     private String resolveDrillDisplayName(String displayDrillMaterial) {
         if (displayDrillMaterial.isEmpty()) return StatCollector.translateToLocal("vmd.gui.drill.none");
         for (int rung = 0; rung < DrillSelection.DRILL_MATERIALS.size(); rung++) {
@@ -545,7 +524,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return tt;
     }
 
-    // ==== 多方块基类要求的样板代码 ====
+    // ==== 基类要求的方法 ====
 
     @Override
     public RecipeMap<?> getRecipeMap() {
@@ -569,7 +548,7 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
 
     @Override
     public boolean supportsBatchMode() {
-        // 产出由有效电压档与机器档位决定，批量模式对本机无意义，禁用。
+        // 产量只取决于机型、电压和钻头，不需要批处理。
         return false;
     }
 
@@ -578,23 +557,22 @@ public abstract class MTEVoidFluidDrillerBase<T extends MTEVoidFluidDrillerBase<
         return false;
     }
 
-    // ==== GT5u 销毁模式（Voiding Mode）====
+    // ==== 销毁模式 ====
 
     @Override
     public boolean supportsVoidProtection() {
-        // 销毁档丢弃仓拒收的余量；保护档满仓不启动，完工后仓满则保存余量重试。
         return true;
     }
 
     @Override
     public Set<VoidingMode> getAllowedVoidingModes() {
-        // 无物品输出，仅暴露流体两档（先例 MTEFusionComputer）。
+        // 本机只产出流体。
         return VoidingMode.FLUID_ONLY_MODES;
     }
 
     @Override
     public VoidingMode getDefaultVoidingMode() {
-        // 默认销毁过量流体：VOID_NONE 会让输出仓满时停待，与纯流体产出的本机行为不符。
+        // 默认销毁装不下的流体，输出仓满了也不会停机。
         return VoidingMode.VOID_FLUID;
     }
 }

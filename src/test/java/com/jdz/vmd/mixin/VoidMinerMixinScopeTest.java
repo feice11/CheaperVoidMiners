@@ -36,10 +36,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-/**
- * 维度覆写、过滤和贫矿只属于本模组的 EX。GT 虚空矿机及其共用界面只允许访问器接口，共用矿表只允许读取，
- * 防止再次影响原版和其他模组。
- */
+/** 防止再次影响其他虚空采矿场：对它们只能用访问器，GT 的共用矿表只能读取。 */
 public class VoidMinerMixinScopeTest {
 
     private static final List<String> SHARED_CLASSES = Arrays.asList(
@@ -54,7 +51,7 @@ public class VoidMinerMixinScopeTest {
             .getResourceAsStream(path);
     }
 
-    /** Mixin 注解只保留在 class 文件中，直接读字节码，不加载 GT 目标类。 */
+    /** 直接读 class 文件，不加载 GT 的类。 */
     private static ClassNode read(String className) throws IOException {
         try (InputStream in = open(className.replace('.', '/') + ".class")) {
             ClassNode node = new ClassNode();
@@ -105,7 +102,7 @@ public class VoidMinerMixinScopeTest {
         assertEquals(Collections.singletonList("VoidMinerOutputAccessor"), minerMixins);
     }
 
-    /** GT 往共用矿表加矿的入口都是 VoidMinerUtility 的静态方法；DropMap 的写入只允许出现在 EX 合并副本时。 */
+    /** 检查所有会修改矿表的方法，只有 EX 合并副本时可以调用。 */
     @Test
     public void sharedDropMapsAreNeverWritten() throws Exception {
         Path classes = Paths.get(

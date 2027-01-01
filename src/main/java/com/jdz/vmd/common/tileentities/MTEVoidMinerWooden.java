@@ -27,37 +27,31 @@ import gregtech.common.WorldgenGTOreSmallPieces;
 import gtneioreplugin.util.DimensionHelper;
 
 /**
- * 木制虚空采矿机：无电力单方块机器，从主世界矿石生成表抽取矿石（数据源与展开规则同
- * {@code VoidMinerUtility#generateDropMaps}，贫矿掉落由 {@link VoidOreTableHelper} 解析）。
- * 电路选择：配置 1..N 选第 N 条矿脉（矿脉材料大矿 + 归属该矿脉材料的贫矿），N+1 选贫矿池（全部贫矿），
- * 0/无电路为混合加权池（全部矿脉条目 + 未归属贫矿），超过 N+1 空转。
+ * 木质虚空矿机，按主世界的矿脉表随机产出矿石，规则与 {@code VoidMinerUtility#generateDropMaps} 相同。
+ * 编程电路 1 至 N 选择矿脉（含它的贫矿），N + 1 只出贫矿，0 或没有电路时全部混合，更大的编号不工作。
  */
-// 跳过 GT 区域名注册，显示名来自 lang 键；注解不继承，需每个具体类显式携带。
+// 显示名走语言文件。这个注解不会继承，每个类都要写。
 @IMetaTileEntity.SkipGenerateName
 public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
 
     public static final int MINER_PRODUCTION_CYCLE_TICKS = 100;
 
-    /**
-     * 每个生产周期的产出数量（一组，64 件）：经 {@code GTUtility.copyAmount} 构造产出堆叠，
-     * NEI 产出配方（{@code VmdOutputRecipeLoader#toStacks}）引用同一常量展示，保证机器实际产出
-     * 与 NEI 展示同源；满堆叠 64 件恰好占满单个输出槽（单格上限同为 64）。
-     */
+    /** 每次产出的数量，正好占满一个输出槽。NEI 也用它显示。 */
     public static final int OUTPUT_PER_CYCLE = 64;
 
     private static final String OVERWORLD_DIM_NAME = DimensionDef.DimNames.OW;
 
-    /** Sporadic 与 Between 材料按矿脉权重的 1/8 计算，与虚空采矿机一致。 */
+    /** 矿脉的间生和散生矿石权重为 1/8，与虚空采矿场相同。 */
     private static final float SPORADIC_WEIGHT_DIVISOR = 8.0f;
 
     @Desugar
     public record WeightedOre(ItemStack stack, float weight) {}
 
-    /** 一条矿脉：四种矿脉材料在主世界石头类型上的展开。 */
+    /** 一条矿脉和它能产出的矿石。 */
     public static final class OreVein {
 
         public final String name;
-        /** 矿脉携带的材料对象（primary/secondary/sporadic/between，与 drops 展开同源），供 NEI 侧贫矿按材料归属匹配。 */
+        /** 矿脉的四种材料，用来给贫矿找到所属的矿脉。 */
         public final List<IOreMaterial> materials = new ArrayList<>();
         public final List<WeightedOre> drops = new ArrayList<>();
 
@@ -66,15 +60,15 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         }
     }
 
-    /** 三个主世界矿石池与贫矿归属统计；由机器与 NEI 配方注册共享，两侧数据一致。 */
+    /** 主世界的三组矿石，机器和 NEI 共用。 */
     public static final class OverworldPools {
 
         public final List<OreVein> veins;
         public final List<WeightedOre> smallOres;
         public final List<WeightedOre> mixed;
-        /** 归属进矿脉的贫矿条目数（展开前的 WorldgenGTOreSmallPieces 条目计数）。 */
+        /** 归入矿脉的贫矿种数，仅用于日志。 */
         public final int mergedSmallOrePieces;
-        /** 未被任何矿脉匹配、仅存于贫矿池与混合池的贫矿条目数（展开前计数）。 */
+        /** 没有对应矿脉的贫矿种数，仅用于日志。 */
         public final int unmatchedSmallOrePieces;
 
         OverworldPools(List<OreVein> veins, List<WeightedOre> smallOres, List<WeightedOre> mixed,
@@ -89,7 +83,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
 
     private static boolean warnedEmptyOverworldPools = false;
 
-    // 矿石池：每个机器实例惰性构建一次（服务端与客户端都需要）。
+    // 首次使用时建立，客户端的提示也要用到。
     private boolean poolsBuilt = false;
     private List<OreVein> veinPool = new ArrayList<>();
     private List<WeightedOre> smallOrePool = new ArrayList<>();
@@ -145,9 +139,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         if (pool.isEmpty()) return DID_NOT_FIND_RECIPE;
 
         final ItemStack output = GTUtility.copyAmount(OUTPUT_PER_CYCLE, weightedPick(pool).stack());
-        // 6 槽缓冲：64 件一组恰好占满一个空槽（单格上限 64），同物品残留槽合并会超出上限，
-        // 因此仅空槽可接纳本组产出（不再要求产出与输出槽 0 位置对应）；
-        // 全部输出槽都无法容纳该产出时待机，直到玩家或传送带腾出空间。
+        // 一次产出 64 个，需要一个空的输出槽，没有就等待。
         if (!hasRoomFor(output)) return DID_NOT_FIND_RECIPE;
         if (!tryStoreOutput(output)) return DID_NOT_FIND_RECIPE;
 
@@ -155,7 +147,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         return FOUND_AND_SUCCESSFULLY_USED_RECIPE;
     }
 
-    /** 加权随机选取；掷点对 [0, total) 的划分与流体辅助类一致。 */
+    /** 按权重随机选一种。 */
     private WeightedOre weightedPick(List<WeightedOre> pool) {
         float total = 0;
         for (WeightedOre entry : pool) {
@@ -171,7 +163,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         return pool.get(pool.size() - 1);
     }
 
-    // ==== 矿石池构建：为主世界复刻 VoidMinerUtility.generateDropMaps ====
+    // ==== 建立矿石表 ====
 
     private void buildOrePools() {
         poolsBuilt = true;
@@ -182,15 +174,13 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
     }
 
     /**
-     * 从 GT5u 世界生成表构建三个主世界矿石池；公开供 NEI 产出配方注册复用。
-     * 贫矿按材料归属：每个贫矿条目只并入第一条材料匹配的矿脉（vein.drops 同时供机器矿脉模式与
-     * NEI 矿脉配方消费，两侧不会漂移）；贫矿池保持全部贫矿；混合池由全部矿脉条目与未归属贫矿组成，
-     * 每个贫矿只出现一份。
+     * 从 GT 的世界生成表建立主世界的矿石表，NEI 也用它。
+     * 每种贫矿只归入第一条材料相同的矿脉，所以混合时不会重复计算。
      */
     public static OverworldPools buildOverworldPools() {
         final List<StoneType> stones = DimensionHelper.getStoneTypes(OVERWORLD_DIM_NAME);
 
-        // sList 注册顺序确定性，矿脉索引顺序因此确定。
+        // sList 的顺序固定，编号也就固定。
         final List<OreVein> veins = new ArrayList<>();
         for (WorldgenGTOreLayer layer : WorldgenGTOreLayer.sList) {
             if (!layer.mEnabled) continue;
@@ -217,7 +207,6 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
                 .contains(OVERWORLD_DIM_NAME)) continue;
 
             final IOreMaterial material = piece.getMaterial();
-            // 无材料条目无法展开，任何池均不含（与 forEachSmallOreDrop 的 null 短路一致）。
             if (material == null) continue;
 
             final OreVein vein = firstVeinWithMaterial(veins, material);
@@ -226,10 +215,8 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
 
             VoidOreTableHelper.forEachSmallOreDrop(piece, stones, (stack, weight) -> {
                 final WeightedOre drop = new WeightedOre(stack, weight);
-                // 贫矿池（电路 N+1）始终包含全部贫矿，语义不变。
                 smallOres.add(drop);
                 if (vein != null) {
-                    // 归属贫矿并入矿脉条目；混合池经 vein.drops 呈现，不再重复列出。
                     vein.drops.add(drop);
                 } else {
                     unmatchedSmallOres.add(drop);
@@ -237,7 +224,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
             });
         }
 
-        // 混合池 = 全部矿脉条目（大矿 + 归属贫矿）+ 未归属贫矿；条目集合与旧版逐池相加一致，无重复加权。
+        // 矿脉的矿石已经包含归入的贫矿，再加上没有归入的。
         final List<WeightedOre> mixed = new ArrayList<>();
         for (OreVein vein : veins) {
             mixed.addAll(vein.drops);
@@ -247,7 +234,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         return new OverworldPools(veins, smallOres, mixed, mergedPieces[0], unmatchedPieces[0]);
     }
 
-    /** 返回第一条包含该材料的矿脉；无匹配为 null。矿脉顺序即机器编程电路 1..N 的选择顺序。 */
+    /** 第一条含有该材料的矿脉，没有时为 null。 */
     private static OreVein firstVeinWithMaterial(List<OreVein> veins, IOreMaterial material) {
         for (OreVein vein : veins) {
             for (IOreMaterial veinMaterial : vein.materials) {
@@ -257,10 +244,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         return null;
     }
 
-    /**
-     * 矿脉与贫矿的材料匹配：同一 {@link IOreMaterial} 对象直接相等；跨材料系统（Werkstoff/Materials）
-     * 可能出现同材料不同实例，以内部名称兜底。归属匹配仅此一处实现，机器与 NEI 共用。
-     */
+    /** 同一种材料在 GT 和 BartWorks 里可能是两个对象，所以再比较内部名称。 */
     private static boolean isSameOreMaterial(IOreMaterial left, IOreMaterial right) {
         if (left == null || right == null) return false;
         if (left == right) return true;
@@ -274,7 +258,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         for (IStoneType stone : stones) {
             final ItemStack stack = VoidOreTableHelper.resolveOreStack(material, stone, false);
             if (stack == null) {
-                // 与 VoidMinerUtility 一致：无法解析的 (材料, 石头) 组合会终止展开。
+                // 与 VoidMinerUtility 相同，遇到没有对应矿石的石头就停止。
                 break;
             }
             if (VoidOreTableHelper.isVoidMinerBlacklisted(stack)) continue;
@@ -282,7 +266,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
         }
     }
 
-    // ==== 贴图：木制机壳本体 + GT 矿石钻正面覆盖层 ====
+    // ==== 贴图 ====
 
     @Override
     protected ITexture getFrontOverlay() {
@@ -292,7 +276,7 @@ public class MTEVoidMinerWooden extends MTEVoidWoodenBase {
             .build();
     }
 
-    // ==== 提示信息：静态规则 + 实时选择状态行 ====
+    // ==== 提示 ====
 
     @Override
     public String[] getDescription() {

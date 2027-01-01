@@ -19,12 +19,12 @@ import java.util.Map;
 
 import org.junit.Test;
 
-/** 核对配方功耗下限、行星所需电压档、能源仓合计功率、线损余量和维护效率对单次无损超频的影响。 */
+/** 气体钻机的启动功率、行星等级、超频、线损和维护。 */
 public class GasSiphonPowerTest {
 
     @Test
     public void currentCheapestAndCostliestRecipesBothRequireFourZpmAmps() {
-        // 当前 GT 配方的两个端点分别是木星深度 1 和海王星深度 4。
+        // 耗电最低和最高的两种气体。
         assertEquals(1_024, calculateEUt(1, 3));
         assertEquals(262_144, calculateEUt(4, 6));
         int jupiter = GasSiphonPower.baseEuPerTick(1, 3);
@@ -40,7 +40,7 @@ public class GasSiphonPowerTest {
 
     @Test
     public void recipesAtOrAboveTheFloorKeepTheirOriginalPower() {
-        // 用假设的 Tier 7 配方覆盖当前气体表尚未达到的功耗。
+        // 现有气体都达不到这个耗电，用假设的 7 级行星测试。
         assertEquals(524_288, GasSiphonPower.baseEuPerTick(2, 7));
         assertEquals(786_432, GasSiphonPower.baseEuPerTick(3, 7));
     }
@@ -105,7 +105,7 @@ public class GasSiphonPowerTest {
         assertEquals(491_520L, GasSiphonPower.drawEuPerTick(base));
         assertEquals(4L * VP[UV], GasSiphonPower.drawEuPerTick(4L * base));
         assertEquals(1_966_080L, GasSiphonPower.drawEuPerTick(4L * base));
-        // 高于下限的配方同样留出余量。
+        // 更高的耗电同样留出线损余量。
         assertEquals(737_280L, GasSiphonPower.drawEuPerTick(GasSiphonPower.baseEuPerTick(3, 7)));
         assertEquals(8_053_063_676L, GasSiphonPower.drawEuPerTick(4L * Integer.MAX_VALUE));
     }
@@ -113,14 +113,14 @@ public class GasSiphonPowerTest {
     @Test
     public void exactlyEnoughOrdinaryHatchesSurviveCableLoss() {
         int base = GasSiphonPower.baseEuPerTick(4, 6);
-        // 两个 ZPM 普通仓刚好够开工，两个 UV 普通仓刚好够超频，按每安损失 64 EU 连续运行 3 小时。
+        // 两个 ZPM 仓刚好启动，两个 UV 仓刚好超频，每安损耗 64 EU，运行 3 小时。
         assertRunsWithCableLoss(V[ZPM], 2, 10_000, base);
         assertRunsWithCableLoss(V[UV], 2, 10_000, 4L * base);
-        // 三个维护问题未修时（效率 70%），三个 ZPM 普通仓够开工但不够超频。
+        // 3 项维护问题（效率 70%）时，三个 ZPM 仓够启动，不够超频。
         assertRunsWithCableLoss(V[ZPM], 3, 7_000, base);
     }
 
-    /** 模拟普通能源仓：缓存 512 + 8V，每 tick 最多收 2A，每安到仓电压为标称值减线损。 */
+    /** 模拟普通能源仓：存电 512 + 8V，每 tick 最多收 2A，每安扣掉线损。 */
     private static void assertRunsWithCableLoss(long voltage, int hatches, int efficiency, long expectedNominal) {
         final long lossPerAmp = 64;
         final long capacity = 512 + 8 * voltage;

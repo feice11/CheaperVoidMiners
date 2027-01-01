@@ -6,7 +6,7 @@ import org.junit.Test;
 
 import gregtech.api.enums.VoltageIndex;
 
-/** 核验 EX 三机型的基础、机器、电压和气体乘区。 */
+/** EX 三种机型的产量倍率。 */
 public class ExMinerYieldTest {
 
     @Test

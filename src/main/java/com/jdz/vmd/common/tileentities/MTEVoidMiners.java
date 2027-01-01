@@ -8,13 +8,9 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 /**
- * 三个 EX 虚空采矿机阶段（EX I/II/III），构建在 GT 虚空采矿机多方块（{@link MTEVoidMinerEXBase}）之上。
- * 每轮独立抽矿次数为机型 TIER_MULTIPLIER（4/8/16）的两倍，即 8/16/32 抽，批量 16 轮共 128/256/512 抽。
- * 基础产速分别为 128/8192/524288 个矿石每秒。气体和电压加成计入每轮封顶总量，再均分给各抽，
- * 见 {@link ExMinerYield#amount} 和 {@link ExMinerYield#distribute}。
- * 每个具体类须显式携带 {@link IMetaTileEntity.SkipGenerateName}（注解不继承），显示名来自 lang 键。
- * getControllerTextureIndex 统一取自 {@code Casings.XxxCasing.getTextureId()}：与机壳 ItemList 同
- * 方块同 meta，且避免 meta 0 层级机壳贴图 id 为 0 违反 casingIndex>0 契约（详见 MTEVoidMinerEXBase）。
+ * 虚空矿机 EX I、II、III，这里只定义各机型的材料和电压档，产量见 {@link ExMinerYield}。
+ * {@link IMetaTileEntity.SkipGenerateName} 不会继承，每个类都要写，否则显示名不走语言文件。
+ * 贴图编号用 {@code Casings.XxxCasing.getTextureId()} 取得，其他方法可能返回 0，投影仪会报错。
  */
 public class MTEVoidMiners {
 

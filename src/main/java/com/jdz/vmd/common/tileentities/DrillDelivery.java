@@ -4,10 +4,10 @@ import java.util.function.IntUnaryOperator;
 
 import net.minecraft.nbt.NBTTagCompound;
 
-/** 单笔钻机交付账目。仅按实际接收量扣减，沿用气体钻机原有的 long 存档格式。 */
+/** 一批流体的输出账目，只按输出仓实际收下的量扣减。 */
 final class DrillDelivery {
 
-    /** 每 tick 至多提交 64 个 int 分片；未用完的产量不是被仓拒收的溢出量。 */
+    /** 每 tick 最多输出 64 份。没轮到的部分留到下一 tick，不算装不下。 */
     static final int SLICES_PER_TICK = 64;
 
     private long remaining;
@@ -30,7 +30,7 @@ final class DrillDelivery {
         return remaining;
     }
 
-    /** 满额接收才继续交付下一片。部分接收说明所有可用仓已遍历，停止本 tick 重试。 */
+    /** 一份没有被全部收下，说明输出仓都满了，这一 tick 不再继续。 */
     boolean drain(IntUnaryOperator transfer) {
         long before = remaining;
         for (int i = 0; i < SLICES_PER_TICK && remaining > 0; i++) {

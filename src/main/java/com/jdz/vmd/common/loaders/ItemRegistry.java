@@ -87,10 +87,7 @@ public class ItemRegistry {
         registerOwnershipTooltips();
     }
 
-    /**
-     * 为每台机器的 tooltip 追加模组署名行（经 {@link AnimatedTooltipHandler}，仿 Twist Space Technology）：
-     * 机器注册在 GregTech 方块上，通用归属显示的会是 GregTech。模组名取调用时的活跃容器。
-     */
+    /** 在物品提示里注明由本模组添加。机器都注册在 GT 的方块上，否则会显示为 GregTech。 */
     private static void registerOwnershipTooltips() {
         final ModContainer container = Loader.instance()
             .activeModContainer();

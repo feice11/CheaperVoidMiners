@@ -11,7 +11,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import org.junit.Test;
 
-/** 以实际可接收量模拟仓容量变化，验证分片、保护策略和存档守恒。 */
+/** 分份输出、保留或销毁，以及存档。 */
 public class DrillDeliveryTest {
 
     @Test

@@ -28,10 +28,10 @@ import bwcrossmod.galacticgreg.MTEVoidMinerBase;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import gregtech.api.util.GTUtility.ItemId;
 
-/** 只替代游戏启动时注册的矿物分组和物品编号，实际执行 EX 索引、MUI 序列化、反序列化和数据棒读写。 */
+/** EX 的数据棒复制和粘贴。只替换矿物识别和物品编号，其余都用真实代码。 */
 public class ExVoidMinerFilterExportTest {
 
-    /** Item 编号表的字段名。测试在反混淆环境运行。 */
+    /** 物品编号表的字段名（反混淆名）。 */
     private static final String ITEM_IDS = "underlyingIntegerMap";
 
     private final ItemId stone = ore(7, "copper");
@@ -40,7 +40,7 @@ public class ExVoidMinerFilterExportTest {
     private final ItemId tin = ore(2, "tin");
     private final ItemId hidden = ore(15, "otherDimension");
     private final ItemId[] ores = { granite, stone, tin, small };
-    /** 共用矿表与 EX 相同，没有 EX 独有条目。含贫矿的情形见 {@link #withSharedTable}。 */
+    /** 没有贫矿的矿表，含贫矿的见 {@link #withSharedTable}。 */
     private final ExVoidMinerFilter filter = new ExVoidMinerFilter(
         1,
         ores,
@@ -51,7 +51,7 @@ public class ExVoidMinerFilterExportTest {
 
     private ObjectIntIdentityMap gameItemIds;
 
-    /** 读棒要按编号找回物品。测试期间换上只含测试物品的编号表，不写入游戏的注册表。 */
+    /** 读取数据棒要按编号找回物品，测试期间换上临时的编号表，不改动游戏的注册表。 */
     @Before
     public void useTestItemIds() {
         gameItemIds = ReflectionHelper.getPrivateValue(RegistryNamespaced.class, Item.itemRegistry, ITEM_IDS);
@@ -68,21 +68,21 @@ public class ExVoidMinerFilterExportTest {
         ReflectionHelper.setPrivateValue(RegistryNamespaced.class, Item.itemRegistry, gameItemIds, ITEM_IDS);
     }
 
-    /** 每个矿物用独立的物品，不注册到游戏。 */
+    /** 每种矿物用一个独立的物品，不注册到游戏。 */
     private static ItemId ore(int meta, String group) {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString("group", group);
         return ItemId.create(new Item(), meta, tag);
     }
 
-    /** 构造 EX 内部勾选或数据棒读取后已压紧的槽位。 */
+    /** 没有空槽的勾选。 */
     private static ItemStackHandler compact(ItemId... entries) {
         ItemStackHandler result = new ItemStackHandler(entries.length);
         for (int i = 0; i < entries.length; i++) result.setStackInSlot(i, entries[i].getItemStack());
         return result;
     }
 
-    /** 同组堆栈也必须保留每行自己的物品、metadata 和附加标签。 */
+    /** 同组的矿石也要保留各自的物品、元数据和 NBT。 */
     private static void assertStack(ItemStackHandler handler, int slot, ItemId expected) {
         ItemStack actual = handler.getStackInSlot(slot);
         assertSame(expected.item(), actual.getItem());
@@ -90,7 +90,7 @@ public class ExVoidMinerFilterExportTest {
         assertEquals(expected.nbt(), actual.getTagCompound());
     }
 
-    /** Size 是整表容量，Items 只应包含给定槽位。 */
+    /** Size 为总槽位数，Items 只含指定的槽位。 */
     private static void assertSlots(NBTTagCompound selection, int size, int... slots) {
         assertEquals(size, selection.getInteger("Size"));
         NBTTagList items = selection.getTagList("Items", TAG_COMPOUND);
@@ -202,7 +202,7 @@ public class ExVoidMinerFilterExportTest {
         assertSlots(ExFilterData.readSelection(stick, "Moon", null), 2, 0, 1);
     }
 
-    /** 普通矿机的矿表只有普通矿，贫矿 small 是 EX 独有条目。 */
+    /** small 是贫矿，普通矿机没有。 */
     private ExVoidMinerFilter withSharedTable() {
         return new ExVoidMinerFilter(
             1,
@@ -213,7 +213,7 @@ public class ExVoidMinerFilterExportTest {
             item -> item == small.item() ? 1 : 2);
     }
 
-    /** 走一遍 EX 复制、写棒、读棒和反序列化，返回粘贴时实际收到的容器。 */
+    /** 复制、写入、读出，返回粘贴时收到的勾选。 */
     private static ItemStackHandler throughStick(ExVoidMinerFilter ex, ItemStackHandler source, String type) {
         NBTTagCompound stick = ExFilterData.copy(
             "Moon",
@@ -229,14 +229,14 @@ public class ExVoidMinerFilterExportTest {
         return incoming;
     }
 
-    /** 读出的容器粘贴到空面板后，勾选应与复制前完全一致。 */
+    /** 粘贴后的勾选应与复制前相同。 */
     private static void assertExRoundTrip(ExVoidMinerFilter ex, ItemStackHandler source, String type) {
         ItemStackHandler pasted = ex.pasteSelection(new ItemStackHandler(0), throughStick(ex, source, type));
         assertNotNull(pasted);
         assertEquals(ex.view(source, false), ex.view(pasted, false));
     }
 
-    /** 只勾普通矿：槽数和行序与普通矿机一致，类型仍是 voidMiner。 */
+    /** 只勾普通矿石时，与普通矿机的格式和槽位一致。 */
     @Test
     public void ordinaryOnlyExportMatchesTheOrdinaryMinerTable() {
         ExVoidMinerFilter ex = withSharedTable();
@@ -250,7 +250,7 @@ public class ExVoidMinerFilterExportTest {
         assertExRoundTrip(ex, source, MTEVoidMinerBase.COPIED_DATA_IDENTIFIER);
     }
 
-    /** 只勾贫矿：普通矿机面板看不到，写成 EX 专属类型，EX 之间不丢勾选。 */
+    /** 只勾贫矿时，写成 EX 专用类型。 */
     @Test
     public void poorOnlyExportIsExclusiveAndSurvivesExRoundTrip() {
         ExVoidMinerFilter ex = withSharedTable();
@@ -263,7 +263,7 @@ public class ExVoidMinerFilterExportTest {
         assertExRoundTrip(ex, source, ExFilterData.EX_DATA_IDENTIFIER);
     }
 
-    /** 混选：普通矿仍在原槽位，贫矿排在其后，同样写成 EX 专属类型。 */
+    /** 两种都勾时，普通矿石槽位不变，贫矿排在后面，也写成 EX 专用类型。 */
     @Test
     public void mixedExportIsExclusiveAndPutsPoorOresAfterOrdinarySlots() {
         ExVoidMinerFilter ex = withSharedTable();
@@ -283,7 +283,7 @@ public class ExVoidMinerFilterExportTest {
         for (int row = 1; row < ores.length; row++) assertTrue(view.isSelected(row));
     }
 
-    /** 其他维度留下的贫矿勾选不在当前矿表中，不影响当前维度的导出类型。 */
+    /** 其他维度的贫矿勾选不影响数据棒类型。 */
     @Test
     public void hiddenMarksDoNotMakeTheExportExclusive() {
         ExVoidMinerFilter ex = withSharedTable();

@@ -3,27 +3,24 @@ package com.jdz.vmd.api;
 import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.Operation;
 import com.jdz.vmd.common.tileentities.ExVoidMinerFilter.View;
 
-/**
- * EX 虚空矿机维度覆写与过滤的公开契约，只由本模组的 {@code MTEVoidMinerEXBase} 实现，
- * GT 原版和其他模组的虚空矿机不实现它。供 EX 面板与外部调用方使用，方法前缀统一为 vmd$。
- */
+/** EX 虚空矿机的维度覆写和过滤接口，供过滤面板和外部调用。只由 {@code MTEVoidMinerEXBase} 实现。 */
 public interface IVoidMinerOverride {
 
-    /** @return 当前警告消息（lang 键原文），无警告时为空字符串。 */
+    /** @return 警告的 lang 键，没有警告时为空串 */
     String vmd$getWarning();
 
-    /** @return 无覆写空串；成功为维度缩写；警告为带 {@code !} 前缀的 lang 键，本地化由客户端完成。 */
+    /** @return 生效的维度缩写；没有覆写时为空串；有警告时为 {@code !} 加 lang 键 */
     String vmd$getOverrideDisplayText();
 
-    /** Refreshes the server's EX ore table while the controller is stopped or its filter is closed. */
+    /** 按控制器槽里的维度方块更新矿表。仅服务端。 */
     void vmd$refreshExFilter();
 
-    /** Refreshes the EX view on the server and returns its rows, revision and current selection. */
+    /** 当前矿表的行、版本号和勾选。仅服务端。 */
     View vmd$getExFilterView();
 
-    /** Applies an EX filter action only if its revision and row still identify the current server table. */
+    /** 执行一次过滤操作。版本号或行号与当前矿表对不上时拒绝。 */
     void vmd$applyExFilterAction(long revision, int row, Operation operation);
 
-    /** @return EX 过滤动作被拒绝时自增的会话级计数器（不持久化）；面板据此强制重推权威快照纠正乐观勾选。 */
+    /** @return 操作被拒绝的次数，不存档。面板发现它变了就重新同步，改回客户端抢先显示的勾选。 */
     int vmd$getExFilterSyncEpoch();
 }

@@ -11,7 +11,7 @@ import gnu.trove.map.TLongLongMap;
 import gregtech.common.tileentities.machines.multi.drone.production.RecordUtil;
 import gregtech.common.tileentities.machines.multi.drone.production.StatsBundle;
 
-/** 流体产量始终为正，累计值和各时间窗都使用同一个饱和上限。 */
+/** 无人机中心的流体统计超出 long 时取最大值，避免变成负数。 */
 @Mixin(value = StatsBundle.class, remap = false)
 public abstract class DroneFluidStatsMixin {
 
@@ -23,7 +23,7 @@ public abstract class DroneFluidStatsMixin {
     void vmd$saturateFluidTotal(long key, long amount, CallbackInfo ci) {
         if (amount == 0 || !RecordUtil.isFluid(key)) return;
         long previous = data.get(key);
-        // 旧存档中回绕成负数的流体量无法还原，参与合并时视为已达到上限。
+        // 旧存档里已经变成负数的，按最大值处理。
         if (previous < 0 || amount < 0 || previous > Long.MAX_VALUE - amount) {
             data.put(key, Long.MAX_VALUE);
             ci.cancel();

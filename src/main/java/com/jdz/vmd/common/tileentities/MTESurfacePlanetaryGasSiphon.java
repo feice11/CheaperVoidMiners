@@ -59,35 +59,14 @@ import gregtech.common.tileentities.machines.multi.drone.MTEHatchDroneDownLink;
 import gtnhintergalactic.client.IGTextures;
 
 /**
- * 地表行星气体钻机（Surface Planetary Gas Siphon）：GT5u 原版 Planetary Gas Siphon
- * （{@code MTEPlanetaryGasSiphon}）的"地表"加强版。
- * <p>
- * 与原版的差异（本机设计目标）：
+ * 地表行星气体钻机，由 GT 的 {@code MTEPlanetaryGasSiphon} 改来，结构相同，区别如下。
  * <ul>
- * <li>摆脱空间站限制——原版要求建在环绕气态行星的空间站轨道
- * （{@code checkProcessing} 校验 {@code IOrbitDimension}，失败即 no_space_station），
- * 本机删除该校验，任意维度的地表均可搭建。保留原版结构主体（含 Heating Coil 层、
- * TungstenSteel 框架、Rebolted Rhodium Palladium 机壳与 Siphon 机壳数量下限）。</li>
- * <li>不做维度方块选择：原版按"所在轨道对应的行星 + Depth（1..4）"二维选择气体；本机把原版
- * 全部可抽气体汇总为一张全局表（{@link PlanetaryGasTableHelper}，按行星 Tier 升序拉平编号），
- * 编程电路 1..N 选第 N 项（钻机同款语义：未插电路、配置 0 或超范围 → 失败提示）。</li>
- * <li>电压倍率 = min(48, 2^max(0, 机器电压档 − 该气体行星 Tier))，仅对电压加成封顶。
- * 机器电压档取最高有效输入电压对应的档位，并须达到行星 Tier。基础开工门槛取 GT 原配方耗电与
- * 4A ZPM 中的较大值（{@link GasSiphonPower#baseEuPerTick}），实际耗电为其 30/32，其余留给线损
- * （{@link GasSiphonPower#drawEuPerTick}）。</li>
- * <li>至少安装一个普通或异构能源仓。合计所有能源仓的输入功率，按维护效率判断能否开工；
- * 满维护时供电达到四倍基础门槛即可执行一次无损超频，产量翻倍，周期时长沿用线圈和批量规则。</li>
- * <li>钻头加成：与虚空流体钻机同款阶级制（铁×2/钢×4/钛×8/硅岩×16/无尽×32，取最高阶级），
- * 每周期启动成功 1% 概率消耗 1 个钻头（钻机为 0.1%，独立常量；判定/扣减共用
- * {@link DrillSelection}）。</li>
+ * <li>不需要空间站，也没有区块加载功能。</li>
+ * <li>用编程电路选择气体，编号见 {@link PlanetaryGasTableHelper}。</li>
+ * <li>能源仓的最高电压须达到行星等级，每高一档产量 ×2，最高 ×48。</li>
+ * <li>供电和超频见 {@link GasSiphonPower}，钻头见 {@link DrillSelection}。</li>
+ * <li>周期和产量按 200/9 放大，平均速度与旧版的 9 tick 周期相同。</li>
  * </ul>
- * 未计线圈加速的基准周期为 200t（10 秒），每周期基础产量按旧基准 9t 的实际产速折算
- * （{@link #calculateBaseOutputAmount}）。加热线圈仍为必需，加速沿用原版速度曲线
- * （{@link #calculateProcessTimeTicks}）。
- * Mining Pipes 需求沿用原版（Depth × 64 根常备、不消耗）。批量时长预算按 200/9 同比放大；
- * 完工气体独立保存并分片排出，输出保护下保留未接收的气体。
- * 原版的轨道空间站 chunk loading（IChunkLoader + 焊接枪切换）随空间站限制一并移除——地表多方块随所在区块
- * 正常加载/暂停，GT 标准行为。
  */
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
@@ -101,20 +80,16 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     private static final int OFFSET_Y = 7;
     private static final int OFFSET_Z = 5;
 
-    /**
-     * 单位钻井深度的 Mining Pipes 常备量（原版 Siphon 1:1：Depth × 64，仅要求常备、不消耗）。
-     * 机器校验（{@link #checkProcessing}）与 NEI 需求展示（{@code VmdOutputRecipeLoader}）共用本
-     * 常量，单一数据源防止两处漂移。
-     */
+    /** 每级深度需要的采矿管道，不消耗。与原版相同，机器和 NEI 共用。 */
     public static final int MINING_PIPES_PER_DEPTH = 64;
 
-    /** 未计线圈加速的基准周期时长（ticks）：200t = 10 秒，供运行时计算与 NEI 时长展示共用。 */
+    /** 最低级线圈下的周期，机器和 NEI 共用。 */
     public static final int BASE_PROCESS_TIME_TICKS = 200;
 
-    /** 旧机器在最低档线圈下的实际周期：原公式 {@code (int) (20 * (1.0f / (2 + 0.10f)))} 得 9t。 */
+    /** 旧版在最低级线圈下的周期。 */
     private static final int LEGACY_BASE_PROCESS_TIME_TICKS = 9;
 
-    /** 本机钻头消耗概率：每周期启动成功 1%（虚空流体钻机为 0.1%，按需求独立成常量）。 */
+    /** 每次启动成功时消耗 1 个钻头的概率。 */
     public static final double DRILL_CONSUMPTION_CHANCE = 0.01;
 
     private static final String IN_FLIGHT_GAS_KEY = "vmdSiphonInFlightGas";
@@ -123,15 +98,9 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     private HeatingCoilLevel coilLevel;
     private int casingAmount;
 
-    /** 继续读写旧版在制气体及待排队列的 NBT 键。 */
     private final PendingDrillOutputs outputs = new PendingDrillOutputs(IN_FLIGHT_GAS_KEY, PENDING_GAS_KEY);
 
-    /**
-     * 结构形状沿用原版：13×23×13，'B' = TungstenSteel 框架，'D' = Rebolted
-     * Rhodium Palladium 机壳（BWBlockCasingsAdvanced meta 88），'C' = Siphon 机壳或仓体位
-     * （普通或异构能源仓/维护/输入总线/输出仓），'A' = Heating Coil 层（GTStructureChannels.HEATING_COIL 通道）。
-     * casingIndex 取原版 Siphon 机壳贴图 id（154，Casings 注册表已登记，满足 casingIndex&gt;0 契约）。
-     */
+    /** 与原版结构相同。A 为加热线圈，B 为钨钢框架，C 为虹吸机械方块或仓室，D 为强化镀铑钯机械方块。 */
     private static final IStructureDefinition<MTESurfacePlanetaryGasSiphon> STRUCTURE_DEFINITION = StructureDefinition
         .<MTESurfacePlanetaryGasSiphon>builder()
         .addShape(
@@ -293,10 +262,10 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     @Override
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
-        // 两层父类从同一个键分别读 int 和 long。禁用 GT 的 int 记能路径，完工时只按 lEUt 记一次。
+        // GT 的两层父类从同一个键分别读出 int 和 long。清掉 int，避免耗电统计两次。
         mEUt = 0;
         outputs.load(tag);
-        // 同时保存了两种表示时，以完整的 long 产量为准，避免 GT 抢先统计并交付旧数组。
+        // 旧存档可能两种产量都有，以 long 为准，避免重复输出。
         if (outputs.hasInFlight()) mOutputFluids = null;
     }
 
@@ -310,14 +279,14 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     @Override
     protected void runMachine(IGregTechTileEntity tile, long tick) {
         super.runMachine(tile, tick);
-        // 禁用新配方时也重试。完工钩子若已排过，本 tick 不再获得第二份预算。
+        // 关机后也要继续排出。同一 tick 内只会排一次。
         if (!outputs.isEmpty() && outputs.drain(tick, getOutputHatches())) {
             markDirty();
             if (outputs.isEmpty()) scheduleRecipeCheckImmediate();
         }
     }
 
-    /** 接管旧存档仍在 GT 输出数组中的在制产物，避免升级后丢失或重复交付。 */
+    /** 只有旧存档会走到这里：把 GT 里的产物接过来，再补记耗电。 */
     @Override
     protected boolean addFluidOutputs(@NotNull FluidStack[] oldOutputs) {
         outputs.complete(oldOutputs, protectsExcessFluid());
@@ -329,14 +298,14 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
     protected void outputAfterRecipe() {
         DrillFluidOutput completed = outputs.finish(protectsExcessFluid());
         if (completed != null) recordProduction(completed);
-        // GT 随即检查下一轮配方；仓可接收时不额外插入空闲 tick。
+        // GT 马上会检查下一次运行，先排出可以省下一个空闲 tick。
         if (!outputs.isEmpty()) {
             outputs.drain(getBaseMetaTileEntity().getTimer(), getOutputHatches());
             markDirty();
         }
     }
 
-    /** GT 已统计旧存档的原生流体数组；仅补记自管在制气体和两种存档共用的 long 周期能耗。 */
+    /** 向无人机中心补记。completed 为 null 表示 GT 已经统计过产量，只补耗电。 */
     private void recordProduction(@Nullable DrillFluidOutput completed) {
         if (mMaintenanceHatches.isEmpty() || !(mMaintenanceHatches.get(0) instanceof MTEHatchDroneDownLink link)) {
             return;
@@ -370,15 +339,13 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         }
         final List<PlanetaryGasTableHelper.GasEntry> gasTable = PlanetaryGasTableHelper.getEntries();
         if (gasTable.isEmpty()) {
-            // Fail Fast：GT5u 气体清单为空（gtnhintergalactic 未启用或数据异常，构建时已记错误日志），
-            // 机器不可用，禁止静默空表。
+            // 没有气体数据，通常是 gtnhintergalactic 没有启用。建表时已经写过错误日志。
             resetMachine();
             return SimpleCheckRecipeResult.ofFailure("vmd_siphon_no_gas_data");
         }
 
         final List<ItemStack> storedInputs = IntegratedCircuitInputs.busInputs(getStoredInputs(), getControllerSlot());
 
-        // 编程电路（配置 1..N）选择全局气体表第 N 项（钻机同款语义）：未插入、配置 0 或超出范围一律不启动。
         final int circuitConfig = IntegratedCircuitInputs.readFirstConfig(storedInputs);
         if (circuitConfig < 1) {
             resetMachine();
@@ -396,8 +363,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
             return SimpleCheckRecipeResult.ofFailure("vmd_siphon_machine_tier_too_low");
         }
 
-        // Mining Pipes 常备量校验（原版 1:1：Depth × 64 根，仅要求常备、不消耗）。
-        // 与原版的唯一扫描差异：本机扫描范围限输入总线（原版还扫描控制器槽）。
+        // 采矿管道只看输入总线，原版还会看控制器槽。
         final ItemStack miningPipe = GTModHandler.getIC2Item("miningPipe", 0);
         if (miningPipe == null) {
             LOG.error("IC2 mining pipe item is missing, the pipe requirement cannot be satisfied");
@@ -417,7 +383,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
 
         final DrillSelection drill = DrillSelection.findDrill(storedInputs);
 
-        // 只检查真实仓能否接收一点气体，未接收的完工量由控制器暂存，普通小仓也能工作。
+        // 能装下一点就可以启动，装不下的部分由机器保留。
         if (protectsExcessFluid() && !DrillFluidOutput.hasSpace(gas.fluid, getOutputHatches())) {
             resetMachine();
             return CheckRecipeResultRegistry.FLUID_OUTPUT_FULL;
@@ -440,7 +406,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
             drill == null ? -1 : drill.rung,
             selectedEUt > recipeEUt,
             batchMultiplier);
-        // GT 在 outputAfterRecipe 前自动统计；本周期能耗和产量均只走 long 路径。
+        // GT 会自动统计这两个字段，产量和耗电都由本机统计，所以清空。
         mEUt = 0;
         mOutputFluids = null;
         outputs.start(gas.fluid, amount);
@@ -450,7 +416,6 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         mEfficiencyIncrease = 10000;
         mMaxProgresstime = processTime * batchMultiplier;
 
-        // 钻头消耗：每周期启动成功 1% 概率消耗 1 个（配方窗口内扣减，ME 总线兼容语义见 DrillSelection）。
         if (drill != null) {
             drill.consumeIfRolled(DRILL_CONSUMPTION_CHANCE, this);
         }
@@ -458,7 +423,6 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         return SimpleCheckRecipeResult.ofSuccess("vmd_siphoning");
     }
 
-    /** 使用开工校验时的整数公式计算当前实际扣电。 */
     @Override
     protected long getActualEnergyUsage() {
         return GasSiphonPower.actualEuPerTick(-lEUt, mEfficiency);
@@ -485,20 +449,13 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         mEfficiency = 0;
     }
 
-    /**
-     * 关联 NEI 展示用配方表。基类 {@code getRecipeMap()} 默认返回 null，{@code RecipeMapWorkable#getAvailableRecipeMaps}
-     * 由此得空列表，而 GT5u 的 NEI catalyst 索引（{@code NEIGTConfig#generateRecipeCatalystIndex}）只为
-     * 可用配方表非空的机器注册 catalyst——缺省则本机不会出现在 {@code surfaceGasSiphonRecipes} 页签的
-     * catalyst 列表，NEI 用法页（点本机控制器）无对应条目，且该页签的 HandlerInfo 显示栈
-     * （{@code NEIGTConfig#createHandlerInfoBuilderTemplate}）同样取自 catalyst、落为 null，页签整体缺失。
-     * 本机配方选择完全由 {@link #checkProcessing()} 自定义逻辑完成、不查该表，该表同时供普通输入总线过滤。
-     */
+    /** 返回 null 时 NEI 不会为本机注册对应的标签页。本机不查这张表，它只用于 NEI 和输入总线过滤。 */
     @Override
     public RecipeMap<?> getRecipeMap() {
         return VmdRecipeMaps.surfaceGasSiphonRecipes;
     }
 
-    // ==== Heating Coil（原版 1:1） ====
+    // ==== 加热线圈 ====
 
     public void setCoilLevel(HeatingCoilLevel coilLevel) {
         this.coilLevel = coilLevel;
@@ -508,34 +465,28 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         return this.coilLevel;
     }
 
-    /** 线圈档位（HeatingCoilLevel.getTier() + 1，None = -1），驱动周期公式。 */
+    /** 从 1 开始，没有线圈时为 0。 */
     public int getCoilTier() {
         return this.coilLevel == null ? 0 : (int) this.coilLevel.getTier() + 1;
     }
 
     /**
-     * 本机每周期基础产量（mB）：按旧基准 9t 的实际产速折算至 200t，不足 1mB 的部分向下取整。
-     * 运行时与 NEI 共用此换算，运行时按 long 分片交付，只有 NEI 单栈展示按 int 截断。
+     * 把旧版 9 tick 的产量换算成 200 tick 的，机器和 NEI 共用。
      *
-     * @param legacyAmount 原配方每周期的基础产量（mB）
-     * @return 未计档位、钻头、超频及批量的本机每周期产量（mB）
+     * @param legacyAmount 原版每次的产量（mB）
+     * @return 每次的基础产量（mB），不含任何倍率
      */
     public static long calculateBaseOutputAmount(int legacyAmount) {
         return (long) legacyAmount * BASE_PROCESS_TIME_TICKS / LEGACY_BASE_PROCESS_TIME_TICKS;
     }
 
-    /**
-     * 周期时长（ticks）：保留原版 speedBoost 的加速曲线 {@code 1 / (2 + 0.1 × max(1, coilTier))}，
-     * 归一化到最低档的 {@link #BASE_PROCESS_TIME_TICKS}。用整数式 {@code 200 × 21 / (20 + max(1, coilTier))}
-     * 向下取整；各档取整后的周期不保证与旧周期等比，例如 {@code coilTier = 4} 时为 175t。
-     */
+    /** 沿用原版的线圈加速曲线，按最低级线圈为 200 tick 换算，向下取整。 */
     private static int calculateProcessTimeTicks(int coilTier) {
         return BASE_PROCESS_TIME_TICKS * 21 / (20 + Math.max(1, coilTier));
     }
 
     @Override
     protected IAlignmentLimits getInitialAlignmentLimits() {
-        // 不可朝上/朝下、不可旋转、不得垂直翻转（原版 1:1）。
         return (d, r, f) -> d.offsetY == 0 && r.isNotRotated() && !f.isVerticallyFliped();
     }
 
@@ -549,7 +500,7 @@ public class MTESurfacePlanetaryGasSiphon extends MTEExtendedPowerMultiBlockBase
         return true;
     }
 
-    /** 本机批量时长预算沿用旧版 128t，并按基础周期调整的比例换算（向下取整）。 */
+    /** 与周期按同样比例放大，即 2844 tick。 */
     @Override
     protected int getMaxBatchSize() {
         return super.getMaxBatchSize() * BASE_PROCESS_TIME_TICKS / LEGACY_BASE_PROCESS_TIME_TICKS;

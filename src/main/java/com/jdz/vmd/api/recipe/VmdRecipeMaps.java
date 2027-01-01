@@ -11,24 +11,18 @@ import gregtech.api.recipe.RecipeMapBackendPropertiesBuilder;
 import gregtech.api.recipe.RecipeMapBuilder;
 
 /**
- * 产出配方表供 NEI 展示及输入总线过滤，不参与机器配方匹配。GT 在构建 {@link RecipeMap} 时注册类别和处理器，
- * 因此须在 NEI 于 postInit 构建处理器列表前调用 {@link #register()} 触发类加载。
+ * 本模组的 NEI 配方表，只用于显示和输入总线过滤，机器不靠它匹配配方。
+ * NEI 在 postInit 读取配方表，所以要提前调用 {@link #register()}。
  */
 public final class VmdRecipeMaps {
 
-    /**
-     * NEI 标准背景只容纳 3 列 × 3 行物品槽。GT 5.09.54.x 没有新版的大面板，预建 72 槽会溢出。
-     * {@code maxIO} 只决定模板槽数；超出的实际输出由 NEI 补画。
-     */
+    /** NEI 页面只放得下 3 × 3 个物品槽，更多的输出由 NEI 自动补上。 */
     public static final int MAX_ITEM_OUTPUTS = 9;
 
-    /**
-     * GTNH 2.9.0 每维度至多 5 种流体，12 槽为自定义配置留余量。
-     * {@link VmdFrontend} 用 3 列向上排布，避免槽位被 NEI 页面裁切。
-     */
+    /** GTNH 2.9.0 每个维度最多 5 种流体，留出余量给自定义配置。 */
     public static final int MAX_FLUID_OUTPUTS = 12;
 
-    /** 虚空流体钻机与木制虚空流体泵的产出配方：某个维度的流体。 */
+    /** 虚空流体钻机和木质虚空流体泵，每个维度一条。 */
     public static final RecipeMap<RecipeMapBackend> voidFluidDrillerRecipes = RecipeMapBuilder
         .of("vmd.recipe.voidfluiddriller", VmdRecipeMaps::drillBackend)
         .maxIO(1, 0, 0, MAX_FLUID_OUTPUTS)
@@ -40,9 +34,8 @@ public final class VmdRecipeMaps {
         .build();
 
     /**
-     * 木制虚空采矿机每条主世界矿脉一条 NEI 配方，展示对应电路及归属该矿脉的贫矿。
-     * 未归属的贫矿只在机器奖池中；机器自行选择奖池，电路输入槽只供 NEI 展示。
-     * 不配置 NEI 进度条，避免贴图解析失败。
+     * 木质虚空矿机，每条矿脉一条，含归入它的贫矿。
+     * 不设置进度条，否则找不到贴图。
      */
     public static final RecipeMap<RecipeMapBackend> woodenMinerRecipes = RecipeMapBuilder.of("vmd.recipe.woodenminer")
         .maxIO(2, MAX_ITEM_OUTPUTS, 0, 0)
@@ -53,10 +46,7 @@ public final class VmdRecipeMaps {
                 .setMultipleWidgetsAllowed(false))
         .build();
 
-    /**
-     * 地表行星气体钻机每种气体一条 NEI 配方，展示电路编号、常备采矿管和折算后的周期基础产量。
-     * 机器直接按电路查全局气体表，不用本表匹配配方。
-     */
+    /** 地表行星气体钻机，每种气体一条。 */
     public static final RecipeMap<RecipeMapBackend> surfaceGasSiphonRecipes = RecipeMapBuilder
         .of("vmd.recipe.surfacegassiphon", VmdRecipeMaps::drillBackend)
         .maxIO(2, 0, 0, 1)
@@ -67,7 +57,7 @@ public final class VmdRecipeMaps {
                 .setMultipleWidgetsAllowed(false))
         .build();
 
-    /** 保留 NEI 的原始配方和采矿管索引，另放行可选钻头及编程电路，不把钻头注册成必需原料。 */
+    /** 让输入总线也接受钻头和编程电路。NEI 里不把钻头列为原料。 */
     private static RecipeMapBackend drillBackend(RecipeMapBackendPropertiesBuilder properties) {
         return new RecipeMapBackend(properties) {
 
@@ -81,6 +71,6 @@ public final class VmdRecipeMaps {
 
     private VmdRecipeMaps() {}
 
-    /** 方法体为空即语义：调用只为触发类加载、完成上方 RecipeMap 的静态初始化（时序见类注释）。 */
+    /** 空方法，调用它只是为了加载这个类。 */
     public static void register() {}
 }

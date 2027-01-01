@@ -14,10 +14,10 @@ import org.junit.Test;
 
 import bwcrossmod.galacticgreg.MTEVoidMinerBase;
 
-/** 使用真实 NBT 验证数据棒维度、稀疏槽及无副作用的读写边界。 */
+/** 数据棒的读写和校验。 */
 public class ExFilterDataTest {
 
-    /** 构造一个位于稀疏槽尾部、含附加标签的 MUI 勾选。 */
+    /** 勾选在最后一个槽位，并带有 NBT。 */
     private static NBTTagCompound selection() {
         NBTTagCompound item = new NBTTagCompound();
         item.setShort("id", (short) 14);
@@ -57,7 +57,7 @@ public class ExFilterDataTest {
         assertEquals(selection(), stored);
     }
 
-    /** GT 和 GTNL 的普通矿机都先比较类型，不等于 voidMiner 就在改动过滤配置前返回。 */
+    /** 普通矿机遇到其他类型会直接拒绝，不改动设置。 */
     @Test
     public void exclusiveStickUsesATypeOnlyExAccepts() {
         NBTTagCompound stick = ExFilterData.copy("Moon", selection(), true, true);

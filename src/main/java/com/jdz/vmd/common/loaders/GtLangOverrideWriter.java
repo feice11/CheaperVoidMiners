@@ -16,38 +16,21 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.Side;
 
 /**
- * 客户端 GT 语言链中文覆盖写入器。
- * <p>
- * 动机：GT5u 2.9 的机器名不走 vanilla 语言通道，而是 {@code GTLanguageManager} 自维护的
- * GT 语言链（WAILA 等读取该链），其键为全小写（GT 构造器强制 {@code mName.toLowerCase()}），
- * 非英文语言时从游戏根目录的 {@code GregTech_(语言码).lang} 读取（注意不是 config 子目录，
- * GT5u 经 GTPreLoad.initLocalization 以 config 的父目录为语言文件目录）。本模组 vanilla 语言
- * 副本（assets/.../lang/zh_CN.lang）只对 vanilla 通道生效，WAILA 显示名必须写入上述覆盖
- * 文件才能汉化。
- * <p>
- * 需求：仅客户端且当前语言为 zh_CN 时，幂等写入 11 台机器的中文显示名；dedicated server
- * 与其他语言直接跳过，不创建文件。GT5u 在下一次语言重载/启动时读取该文件生效。
- * 写入时机为 postInit：此时写文件不会触发新的 GT 类加载（LoadComplete 之后写入会在 RFB
- * 环境触发类加载崩溃，勿迁移时机）。
+ * 把机器的中文名写进 GT 的语言文件。
+ * WAILA 等处显示的是 GT 自己的机器名，来自游戏根目录的 {@code GregTech_zh_CN.lang}，不读取本模组的语言文件。
+ * 仅在客户端语言为简体中文时写入，下次启动或重载语言后生效。
  */
 public final class GtLangOverrideWriter {
 
-    /** 覆盖文件名：GTLanguageManager.reloadLanguage 按 "GregTech_" + 当前语言码 + ".lang" 拼接。 */
+    /** 文件名由 GT 规定。 */
     private static final String L10N_FILE_NAME = "GregTech_zh_CN.lang";
 
-    /** GTLanguageManager 读写翻译条目使用的 Configuration category。 */
+    /** GT 语言文件中的分类名。 */
     private static final String LANGUAGE_CATEGORY = "LanguageFile";
 
-    /** 目标语言码；客户端当前语言不匹配时不写文件。 */
     private static final String TARGET_LANGUAGE = "zh_CN";
 
-    /**
-     * 11 台机器的语言条目，每行依次为：GT 语言键、GT 英文占位值、中文显示名。
-     * 键 = "gt.blockmachines." + mName（注册名，GT 构造器强制全小写）+ ".name"；
-     * 英文占位值为注册时传入的 aRegionalName——zh_CN 覆盖文件先于机器键存在时，GT 会把该
-     * 英文占位写进文件，检测到现值等于占位值则覆盖回中文；其余非中文值视为用户自定义，
-     * 保持不动以保证幂等。
-     */
+    /** 每行为语言键、英文名和中文名。英文名须与注册时相同，键须全小写。 */
     private static final String[][] MACHINE_NAMES = {
         { "gt.blockmachines.voidminerex1.name", "Void Miner EX I", "虚空矿机 EX I" },
         { "gt.blockmachines.voidminerex2.name", "Void Miner EX II", "虚空矿机 EX II" },
@@ -63,13 +46,9 @@ public final class GtLangOverrideWriter {
 
     private GtLangOverrideWriter() {}
 
-    /**
-     * 向 GT 的 zh_CN 覆盖文件写入机器中文显示名；非客户端、非 zh_CN 语言时直接返回。
-     * 只写 zh_CN 覆盖文件，不触碰 GT 自管理的 GregTech.lang（英文主文件）。
-     * 写入异常仅记录 ERROR 日志，不中断启动流程。
-     */
+    /** 写入失败只记录日志，不影响启动。 */
     public static void writeChineseOverrides() {
-        // dedicated server 走 CommonProxy 不会调用本方法，此判断作为双重保险。
+        // 服务端不会调用，保险起见再检查一次。
         if (FMLCommonHandler.instance()
             .getSide() != Side.CLIENT) {
             return;
@@ -81,8 +60,7 @@ public final class GtLangOverrideWriter {
         if (!TARGET_LANGUAGE.equalsIgnoreCase(languageCode)) {
             return;
         }
-        // 与 GT5u 同目录：游戏根目录（config 的父目录），即 GTPreLoad.initLocalization 传入的
-        // languageDir；整合包中就是版本目录（如 versions/GT New Horizons 2.9.0/GregTech_zh_CN.lang）。
+        // 与 GT 相同，在 config 的上一级目录。
         final File langFile = new File(
             Loader.instance()
                 .getConfigDir()
@@ -98,16 +76,15 @@ public final class GtLangOverrideWriter {
                 final String chineseName = entry[2];
                 final Property property = config.get(LANGUAGE_CATEGORY, key, chineseName);
                 if (!property.wasRead()) {
-                    // 文件中不存在该键：get 已将中文默认值写入 Property，save 后落盘。
                     writtenCount++;
                     fileChanged = true;
                 } else if (englishPlaceholder.equals(property.getString())) {
-                    // GT 把英文占位写进了覆盖文件（文件先建、机器键后注册的场景），覆盖回中文。
+                    // GT 可能先写入了英文名，改成中文。
                     property.set(chineseName);
                     writtenCount++;
                     fileChanged = true;
                 }
-                // 已是中文（或用户自定义）的键保持原样。
+                // 其他内容可能是玩家自己改的，不动。
             }
             if (fileChanged) {
                 config.save();

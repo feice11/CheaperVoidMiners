@@ -6,7 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/** 在真实的交付分片循环中模拟 GT 的整笔缓存、配方检查和元件部分拒收。 */
+/** 模拟 ME 输出仓，检查三种输出方式。 */
 public class DrillMEDeliveryTest {
 
     @Test
@@ -83,7 +83,7 @@ public class DrillMEDeliveryTest {
         assertEquals(0, output.remaining());
     }
 
-    /** 非配方事务允许同 tick 继续塞入；只有配方事务才会查询 Check+Cache 元件。 */
+    /** 普通规则允许同一 tick 继续放入，只有配方规则才检查 Check + Cache 的元件。 */
     private static final class Hatch {
 
         private DrillMEDelivery mode = DrillMEDelivery.UNPROTECTED;

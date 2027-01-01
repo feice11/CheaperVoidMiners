@@ -21,7 +21,7 @@ import gregtech.api.util.GTUtility;
 import gregtech.common.tileentities.machines.multi.drone.production.RecordUtil;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputME;
 
-/** 钻机单种产物：保留流体标识和 NBT，实际数量独立于 FluidStack 的 int 上限。 */
+/** 钻机产出的一种流体。数量用 long 单独记录，不受 FluidStack 的 int 上限限制。 */
 final class DrillFluidOutput {
 
     private static final Logger LOG = LogManager.getLogger("CheaperVoidMiners");
@@ -38,35 +38,33 @@ final class DrillFluidOutput {
         this.delivery = delivery;
     }
 
-    /** 完工时锁定保护，不随之后的模式切换改变。 */
+    /** 完工时确定是否保留装不下的部分，之后切换销毁模式不影响这一批。 */
     void finish(boolean protect) {
         delivery.finish(protect);
     }
 
-    /** 整周期可能超过单仓上限；只要求真实仓能接收 1 mB。 */
+    /** 开工只要求能装下 1 mB，整批可能比输出仓还大。 */
     static boolean hasSpace(FluidStack fluid, List<IOutputHatch> hatches) {
         return deliver(new FluidStack(fluid, 1), hatches, DrillMEDelivery.PROBE) == 1;
     }
 
-    /** 开工检查只关心流体种类：自管 long 周期无法先构造整周期栈，与气体钻机同样以 1 mB 探测。 */
     static boolean hasSpace(Fluid fluid, List<IOutputHatch> hatches) {
         return hasSpace(new FluidStack(fluid, 1), hatches);
     }
 
-    /** 在制流体的种类，供显示与统计回退；有效 FluidStack 的流体均已注册，不为 null。 */
     Fluid fluidType() {
         return fluid.getFluid();
     }
 
     boolean drain(List<IOutputHatch> hatches) {
-        // 对齐 GT 的锁定仓优先顺序；排序一次供本 tick 的所有分片复用。
+        // 与 GT 相同，锁定了流体的仓优先。
         final List<IOutputHatch> ordered = hatches.size() > 1 ? new ArrayList<>(hatches) : hatches;
         if (ordered.size() > 1) ordered.sort(Comparator.comparing(IOutputHatch::getHatchType));
         final DrillMEDelivery mode = delivery.isProtected() ? DrillMEDelivery.PROTECTED : DrillMEDelivery.UNPROTECTED;
         return delivery.drain(amount -> deliver(new FluidStack(fluid, amount), ordered, mode));
     }
 
-    /** 无人机按 GT 原生流体键聚合；库存流体引用不向外暴露。 */
+    /** 无人机中心统计用的流体键。 */
     long productionKey() {
         return RecordUtil.packFluid(fluid);
     }
@@ -93,7 +91,7 @@ final class DrillFluidOutput {
     private static int deliver(FluidStack stack, List<IOutputHatch> hatches, DrillMEDelivery mode) {
         final int initial = stack.amount;
         for (IOutputHatch hatch : hatches) {
-            // 销毁仓不计入真实容量；由交付账目统一处理允许销毁的溢出量。
+            // 销毁仓不算可用空间。允许销毁的部分由 DrillDelivery 处理。
             if (hatch.getHatchType() == OutputHatchType.Void) continue;
             if (hatch instanceof MTEHatchOutputME meHatch) {
                 final var provider = meHatch.getProvider();
@@ -116,10 +114,10 @@ final class DrillFluidOutput {
     }
 
     private static int eject(IOutputHatch hatch, FluidStack stack, int offered, boolean recipeCheck, boolean commit) {
-        // 第二个参数必须为 true，否则 GT 会把被拒量也算作已接收，后续仓将拿不到余量。
+        // 第二个参数必须为 true，否则 GT 会把装不下的量也算作已接收，后面的仓就分不到了。
         final var transfer = new FluidEjectionHelper(Collections.singletonList(hatch), true, recipeCheck);
-        // Check+Cache 初始化配方事务时会先冲刷旧缓存。离线等原因导致冲刷不完时，
-        // GT 的元件副本尚未包含这些预占量，不能再次分配同一份空间。
+        // 开启 Check + Cache 时，GT 会先写出旧缓存。网络离线时写不完，
+        // 而 GT 算剩余空间时没有扣掉它，这里不能再用这份空间。
         if (recipeCheck && hatch instanceof MTEHatchOutputME meHatch
             && meHatch.shouldCheckCell()
             && meHatch.getProvider()

@@ -31,10 +31,7 @@ public class RecipeLoader {
         registerWoodenMinerCraftingRecipe();
     }
 
-    /**
-     * 三台虚空采矿机的 EX 升级档无序兑换配方（原版对应档机器 → EX 版）；输入物品堆注册前校验，
-     * GT 物品缺失时记错误日志并跳过该条，不生成损坏配方。
-     */
+    /** 虚空矿机 EX 的合成，用 LV 基础采矿机、HV 进阶采矿机和采矿场换取。 */
     private static void registerVoidMinerConversionRecipes() {
         addVoidMinerConversionRecipe(ItemRegistry.VoidMinerEX1, ItemList.Machine_LV_Miner);
         addVoidMinerConversionRecipe(ItemRegistry.VoidMinerEX2, ItemList.Machine_HV_Miner);
@@ -53,7 +50,7 @@ public class RecipeLoader {
         GTModHandler.addShapelessCraftingRecipe(output, new Object[] { inputStack });
     }
 
-    /** 五档虚空流体钻机的装配机配方；配置 12 的电路为必需但不消耗的输入。 */
+    /** 虚空流体钻机的组装机配方，编程电路 12。 */
     private static void registerDrillerAssemblerRecipes() {
         validateDrillHeads();
 
@@ -89,7 +86,7 @@ public class RecipeLoader {
             400);
         addDrillerAssemblerRecipe(
             ItemRegistry.VoidFluidDrillerNaquadah,
-            // 不存在专用的 Naquadah 机器机壳；以坚固钨钢机器机壳代替。
+            // 没有硅岩机械方块。
             ItemList.Casing_RobustTungstenSteel,
             Materials.Naquadah,
             8,
@@ -100,7 +97,7 @@ public class RecipeLoader {
             800);
         addDrillerAssemblerRecipe(
             ItemRegistry.VoidFluidDrillerInfinity,
-            // 不存在专用的 Infinity 机器机壳；以中子素采矿机壳代替。
+            // 没有无尽机械方块。
             ItemList.Casing_MiningNeutronium,
             Materials.Infinity,
             8,
@@ -111,7 +108,7 @@ public class RecipeLoader {
             1600);
     }
 
-    /** 校验钻机装配机配方所需钻头物品堆的存在性，缺失时输出错误日志。 */
+    /** 提前检查钻头是否存在，缺少时写日志。 */
     private static void validateDrillHeads() {
         for (Materials material : DrillSelection.DRILL_MATERIALS) {
             if (GTOreDictUnificator.get(OrePrefixes.toolHeadDrill, material, 1) == null) {
@@ -122,12 +119,7 @@ public class RecipeLoader {
         }
     }
 
-    /**
-     * 地表行星气体钻机的装配机配方：硅岩档虚空流体钻机成品 + GT5u 原版行星气体钻机成品
-     * （{@code ItemList.PlanetarySiphon}，gtnhintergalactic 于 init 阶段注册）+ 按项目组装机风格的
-     * 配套材料（坚固钨钢机器机壳、钨钢框架、超级储罐、电泵、硅岩钻头）。配置 1 的编程电路为
-     * 不消耗的配置标记（stackSize=0 的 notConsumable 惯例，与钻机配方一致，语义对应本机电路最低档）。
-     */
+    /** 地表行星气体钻机的组装机配方，编程电路 1。 */
     private static void registerSurfaceGasSiphonAssemblerRecipe() {
         final ItemStack casingStack = ItemList.Casing_RobustTungstenSteel.get(8);
         final ItemStack frameStack = GTOreDictUnificator.get(OrePrefixes.frameGt, Materials.TungstenSteel, 8);
@@ -136,7 +128,7 @@ public class RecipeLoader {
         final ItemStack drillStack = GTOreDictUnificator.get(OrePrefixes.toolHeadDrill, Materials.Naquadah, 1);
         final ItemStack vanillaSiphonStack = ItemList.PlanetarySiphon.get(1);
         final ItemStack drillerStack = ItemRegistry.VoidFluidDrillerNaquadah;
-        // 数量 0 = notConsumable 标记：配置 1 的电路仍为启动必需项，但装配机运行时不消耗。
+        // 数量 0 表示不消耗。
         final ItemStack circuitStack = ItemList.Circuit_Integrated.getWithDamage(0L, 1L);
 
         if (casingStack == null || frameStack == null
@@ -183,8 +175,7 @@ public class RecipeLoader {
         final ItemStack tankStack = superTank.get(1);
         final ItemStack pumpStack = pump.get(1);
         final ItemStack drillStack = GTOreDictUnificator.get(OrePrefixes.toolHeadDrill, drillMaterial, 1);
-        // 数量 0 = notConsumable 标记：电路仍为启动必需的配置标记（NEI 电路槽位显示），
-        // 但装配机运行时不消耗。GT5u 同款惯例见 Shape_Extruder_* 模具配方（get(0L)）。
+        // 数量 0 表示不消耗。
         final ItemStack circuitStack = ItemList.Circuit_Integrated.getWithDamage(0L, 12L);
 
         if (casingStack == null || frameStack == null
@@ -212,10 +203,7 @@ public class RecipeLoader {
             .addTo(assemblerRecipes);
     }
 
-    /**
-     * 木制虚空流体泵的有序合成配方（原木 + 青铜中型流体管道 + 烧制粘土桶）。
-     * 烧制粘土桶来自 Iguana Tweaks；缺失时记错误日志跳过该配方，机器仍保持注册。
-     */
+    /** 木质虚空流体泵的合成。烧制粘土桶来自 Iguana Tweaks，没有安装时跳过。 */
     private static void registerWoodenPumpCraftingRecipe() {
         final ItemStack clayBucket = getFiredClayBucket();
         if (clayBucket == null) {
@@ -230,10 +218,7 @@ public class RecipeLoader {
                 OrePrefixes.pipeMedium.get(Materials.Bronze), 'B', clayBucket });
     }
 
-    /**
-     * 木制虚空采矿机的有序合成配方（原木 + 燧石 + 木棍）；
-     * 字符串输入（"stickWood"）由 GT 配方处理器按矿物词典解析，与 BartWorks 写法相同。
-     */
+    /** 木质虚空矿机的合成。 */
     private static void registerWoodenMinerCraftingRecipe() {
         GTModHandler.addCraftingRecipe(
             ItemRegistry.VoidMinerWooden,

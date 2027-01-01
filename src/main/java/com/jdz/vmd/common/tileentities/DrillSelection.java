@@ -18,23 +18,23 @@ import gregtech.api.enums.OrePrefixes;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
 /**
- * 共享的钻头选择结果与消耗逻辑。周期成功启动时，在配方处理窗口内尝试消耗。
- * 普通总线直接扣减槽位库存；ME 总线扣减提取引用，由 {@code endRecipeProcessing} 在关窗时向 AE 网络结算差额。
+ * 选中的钻头。
+ * 必须在配方处理期间消耗：stack 是输入总线里的原物品，ME 总线在 {@code endRecipeProcessing} 时按它的变化结算。
  */
 public final class DrillSelection {
 
-    /** 全阶段共享的钻头材质阶梯（列表序 = 钻头阶级 0..4）：钻头项 = 2^(阶级+1)；输入总线取阶级最高者。 */
+    /** 钻头材质，按阶级从低到高。 */
     public static final ImmutableList<Materials> DRILL_MATERIALS = ImmutableList
         .of(Materials.Iron, Materials.Steel, Materials.Titanium, Materials.Naquadah, Materials.Infinity);
 
-    /** 材质→钻头项惰性缓存（null 占位 = GT 未提供该材质钻头）：预取后选择循环内只做 isItemEqual。 */
+    /** GT 没有提供某种钻头时存 null。 */
     private static final Map<Materials, ItemStack> DRILL_ITEMS = new HashMap<>();
 
-    /** 选中钻头的活跃库存引用（普通总线槽位库存或 ME 总线提取快照），消耗时直接改写。 */
+    /** 输入总线中的原物品，直接修改数量就会消耗。 */
     public final ItemStack stack;
-    /** 钻头材质名（仅用于 GUI 显示，不影响选择逻辑）。 */
+    /** 材质名，仅用于界面显示。 */
     public final String materialName;
-    /** 钻头阶级（{@link #DRILL_MATERIALS} 列表序 0..4），驱动钻头项 2^(阶级+1)。 */
+    /** 阶级，即在 {@link #DRILL_MATERIALS} 中的位置。 */
     public final int rung;
 
     public DrillSelection(ItemStack stack, String materialName, int rung) {
@@ -43,15 +43,12 @@ public final class DrillSelection {
         this.rung = rung;
     }
 
-    /** 钻头项：2^(阶级+1)（铁=2、钢=4、钛=8、硅岩=16、无尽=32），无钻头为 1。 */
+    /** 产量倍率，没有钻头时传 -1。 */
     public static long bonus(int drillRung) {
         return DrillProduction.drillBonus(drillRung);
     }
 
-    /**
-     * @return 材质对应的钻头项，GT 未提供时为 null；结果缓存——首次调用在运行期总线过滤或配方检查，矿典注册
-     *         早已全部完成，不存在注册前预取错值。
-     */
+    /** 缓存可以一直使用，因为首次调用时矿物词典已经注册完毕。 */
     @Nullable
     private static ItemStack drillItem(Materials material) {
         ItemStack cached = DRILL_ITEMS.get(material);
@@ -62,7 +59,7 @@ public final class DrillSelection {
         return cached;
     }
 
-    /** 普通总线自动补货和周期选钻必须认可同一组物品及元数据。 */
+    /** 输入总线的自动补货也用它判断。 */
     public static boolean isDrill(ItemStack input) {
         return rungOf(input) >= 0;
     }
@@ -75,7 +72,7 @@ public final class DrillSelection {
         return -1;
     }
 
-    /** 选最高阶钻头，同阶取首个；跳过 GT 未提供的钻头材质，无匹配则返回 null。 */
+    /** 取阶级最高的钻头，没有时返回 null。 */
     @Nullable
     public static DrillSelection findDrill(List<ItemStack> inputs) {
         DrillSelection best = null;
@@ -89,10 +86,7 @@ public final class DrillSelection {
         return best;
     }
 
-    /**
-     * 周期启动成功时调用：以 {@code chance} 概率消耗 1 个选中的钻头（roll 一次 XSTR），
-     * 消耗方式为直接改写 {@link #stack} 的活跃引用并刷新机器槽位（见类注释的 ME 总线兼容语义）。
-     */
+    /** 按概率消耗 1 个钻头，每次启动成功后调用。 */
     public void consumeIfRolled(double chance, MTEMultiBlockBase host) {
         if (XSTR_INSTANCE.nextFloat() >= chance) return;
         if (stack.stackSize <= 1) {

@@ -12,18 +12,15 @@ import java.util.Set;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
-/** EX 数据棒沿用 GT 的字段和 MUI 槽位格式；只传递当前矿表的非空勾选。 */
+/** EX 数据棒的读写，字段和槽位格式与 GT 相同。 */
 final class ExFilterData {
 
-    /** 含 EX 独有条目的数据棒类型。GT 和 GTNL 的普通矿机只认 voidMiner，会拒绝粘贴并保留原过滤配置。 */
+    /** 勾选含贫矿时使用的类型。普通矿机只认 voidMiner，会拒绝粘贴并保留原有设置。 */
     static final String EX_DATA_IDENTIFIER = "cheapervoidminers.exVoidMiner";
 
     private ExFilterData() {}
 
-    /**
-     * 用矿表注册名而非所在世界或方块缩写写棒，深拷贝以断开堆栈附加 NBT 的引用。
-     * exclusive 表示勾选含普通矿机没有的条目，此时改用 EX 专属类型。
-     */
+    /** 写入的维度是矿表注册名。exclusive 表示勾选里有普通矿机没有的条目（贫矿）。 */
     static NBTTagCompound copy(String dimension, NBTTagCompound selection, boolean blacklist, boolean exclusive) {
         if (!validDimension(dimension) || selection.getTagList("Items", TAG_COMPOUND)
             .tagCount() == 0) return null;
@@ -35,21 +32,21 @@ final class ExFilterData {
         return tag;
     }
 
-    /** GTNL 的 unknown 和未注册的 GT 标识并不唯一，不能用来判断两张矿表相同。 */
+    /** GT 和 GTNL 会给不同的矿表写入这两个占位名，不能用来判断是不是同一张表。 */
     private static boolean validDimension(String dimension) {
         return dimension != null && !dimension.isEmpty()
             && !"unknown".equals(dimension)
             && !"iiznotdefined".equals(dimension);
     }
 
-    /** EX 之间两种类型通用，旧版 EX 写的 voidMiner 数据棒仍可读取。 */
+    /** 旧版 EX 只写 voidMiner，所以两种类型都能读。 */
     private static boolean isFilterType(String type) {
         return COPIED_DATA_IDENTIFIER.equals(type) || EX_DATA_IDENTIFIER.equals(type);
     }
 
     /**
-     * 旧 GT 使用目标定义的 getDimIdentifier，GTNL 使用矿表名。先验证全部槽位，再交给临时 handler；
-     * EX 不按槽号匹配，因此压紧稀疏槽，避免直接按外部声明的 Size 分配内存。
+     * 旧 GT 写 getDimIdentifier，GTNL 写矿表名，两种都接受。槽位有任何错误就返回 null。
+     * EX 不看槽号，因此把空槽压紧，避免按外部给的 Size 分配内存。
      */
     static NBTTagCompound readSelection(NBTTagCompound tag, String dimension, String targetIdentifier) {
         if (tag == null || !validDimension(dimension)

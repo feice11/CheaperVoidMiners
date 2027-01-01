@@ -8,25 +8,22 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.util.GTUtility;
 
-/**
- * 普通仓与异构仓按实际电压合计工作安培。流体钻机和 EX 矿机按可持续的 2A 折档，
- * 地表气体钻机按最高输入电压定档，并合计全部电压组的功率。
- */
+/** 汇总能源仓的供电，相同电压的电流相加。普通和多安、无线、激光能源仓都算。 */
 public final class EnergyHatchTiers {
 
     private EnergyHatchTiers() {}
 
-    /** 流体钻机取最高可持续供给 2A 的档位，最低开工档由控制器校验。 */
+    /** 能持续供应 2A 的最高电压档，没有时为 -1。 */
     public static int effectiveTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
         return effectiveTier(workingAmpsByVoltage(energyHatches, exoticEnergyHatches));
     }
 
-    /** EX 与流体钻机共用折档规则，各自校验最低开工档。 */
+    /** 与流体钻机的规则相同。 */
     static int exMinerTier(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
         return effectiveTier(energyHatches, exoticEnergyHatches);
     }
 
-    /** 各电压组独立折档，跨电压不能凑安培。无可供电档时返回 -1。 */
+    /** 每组电压单独计算，不同电压不能互相凑。 */
     static int effectiveTier(Map<Long, Long> ampsByVoltage) {
         int maxTier = -1;
         for (Map.Entry<Long, Long> group : ampsByVoltage.entrySet()) {
@@ -35,7 +32,7 @@ public final class EnergyHatchTiers {
         return maxTier;
     }
 
-    /** 地表气体钻机共用两类能源仓的工作安培分组，独立计算电压档及总功率。 */
+    /** 气体钻机看最高电压和总功率。 */
     static GasSiphonPower gasSiphonPower(List<MTEHatchEnergy> energyHatches, List<MTEHatch> exoticEnergyHatches) {
         return GasSiphonPower.fromVoltageGroups(workingAmpsByVoltage(energyHatches, exoticEnergyHatches));
     }
@@ -52,7 +49,6 @@ public final class EnergyHatchTiers {
         return ampsByVoltage;
     }
 
-    /** 按输入电压归组累加工作安培。 */
     private static void accumulate(Map<Long, Long> ampsByVoltage, MTEHatch hatch) {
         final long voltage = hatch.getBaseMetaTileEntity()
             .getInputVoltage();

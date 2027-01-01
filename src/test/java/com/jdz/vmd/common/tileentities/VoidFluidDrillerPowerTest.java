@@ -22,7 +22,7 @@ import org.junit.Test;
 import gregtech.common.tileentities.machines.multi.drone.production.ProductionRecord;
 import gregtech.common.tileentities.machines.multi.drone.production.RecordUtil;
 
-/** 五型虚空流体钻机共用的 2A 判档、开工下限与实际耗电。 */
+/** 虚空流体钻机的选档、最低供电和耗电。 */
 public class VoidFluidDrillerPowerTest {
 
     private static int tier(int nominal, long amps) {
@@ -114,13 +114,13 @@ public class VoidFluidDrillerPowerTest {
 
     @Test
     public void singleOrdinaryHatchSurvivesCableLoss() {
-        // LV 线损 1 EU：按标称电压扣电约 350 tick 后停机，按实用电压可持续运行。
+        // 线损 1 EU：按标称电压扣电约 350 tick 后停机，按实际耗电能一直运行。
         assertTrue(survives(LV, 1, 2, 2, V[LV] - 1, 512 + 8 * V[LV], LV));
         for (int nominal = LV; nominal < MAX; nominal++) {
-            // 实用电压为 LV 留 2 EU，更高档每档 ×4。
+            // LV 每安能承受 2 EU 线损，每高一档 ×4。
             assertTrue(survives(nominal, 1, 2, 2, VP[nominal], 512 + 8 * V[nominal], nominal));
         }
-        // LV 单仓线损超过 2 EU 仍不够，加第二个仓即可。
+        // LV 线损超过 2 EU 时，一个仓不够，两个就够。
         assertFalse(survives(LV, 1, 2, 2, V[LV] - 3, 512 + 8 * V[LV], LV));
         assertTrue(survives(LV, 2, 2, 2, V[LV] - 3, 512 + 8 * V[LV], LV));
     }
@@ -136,10 +136,7 @@ public class VoidFluidDrillerPowerTest {
         }
     }
 
-    /**
-     * 按 GT 收电规则逐 tick 模拟：仓未满时每 tick 收入不超过收电安培上限，机器按本档扣电。
-     * 从满仓运行一小时，供电净亏时必定耗尽。
-     */
+    /** 逐 tick 模拟能源仓，从充满开始运行一小时，返回是否一直没有断电。 */
     private static boolean survives(int nominal, int hatches, long workingAmps, long acceptedAmps, long packet,
         long capacity, int expectedTier) {
         int effective = tier(nominal, hatches * workingAmps);

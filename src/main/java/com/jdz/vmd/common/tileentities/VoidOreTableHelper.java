@@ -23,12 +23,7 @@ import gregtech.common.ores.OreInfo;
 import gregtech.common.ores.OreManager;
 import gtneioreplugin.util.DimensionHelper;
 
-/**
- * GT5u 贫矿（小型矿）生成表（{@link WorldgenGTOreSmallPieces}）的共享访问层：解析、石类型展开与
- * 黑名单规则，供木制采矿机奖池与 EX 专用矿表（{@link ExMinerTables}）共用（流体侧为 {@link VoidFluidTableHelper}）。
- * 掉落经 {@link OreManager#getStack} 以 {@code OreInfo(material, stoneType, isSmall = true)} 解析为 orePoor，权重取
- * {@code mAmount}。
- */
+/** 读取 GT 的贫矿生成表，木质虚空矿机和 {@link ExMinerTables} 共用。 */
 public final class VoidOreTableHelper {
 
     private static final Logger LOG = LogManager.getLogger("CheaperVoidMiners");
@@ -41,7 +36,7 @@ public final class VoidOreTableHelper {
         void acceptSmallOreDrop(ItemStack stack, float weight);
     }
 
-    /** 经 GT 矿石适配器解析 (材料, 石类型) 的矿石物品；small=true 为 orePoor，无适配器时为 null。 */
+    /** 某种材料在某种石头里的矿石，small 为 true 时取贫矿。没有时为 null。 */
     @Nullable
     public static ItemStack resolveOreStack(IOreMaterial material, IStoneType stone, boolean small) {
         try (OreInfo<IOreMaterial> info = OreInfo.getNewInfo()) {
@@ -56,7 +51,7 @@ public final class VoidOreTableHelper {
         }
     }
 
-    /** 判断方式与虚空采矿机掉落表黑名单（{@code VoidMinerUtility.DropMap}）一致（标识 {@code modid:block:meta}）。 */
+    /** 是否在 GT 的虚空采矿场黑名单中。 */
     public static boolean isVoidMinerBlacklisted(ItemStack stack) {
         final String identifier = String.format(
             "%s:%d",
@@ -68,8 +63,8 @@ public final class VoidOreTableHelper {
     }
 
     /**
-     * 将 small pieces 条目按石类型展开为贫矿掉落交给消费者，权重取生成量；
-     * 展开规则复刻 {@code VoidMinerUtility.DropMap#addDrop}（解析失败中止展开、黑名单跳过）。
+     * 列出一种贫矿在各种石头里的物品，权重为生成数量。
+     * 与 {@code VoidMinerUtility.DropMap#addDrop} 相同，遇到没有对应矿石的石头就停止。
      */
     public static void forEachSmallOreDrop(WorldgenGTOreSmallPieces piece, List<StoneType> stones,
         SmallOreDropConsumer consumer) {
@@ -85,12 +80,9 @@ public final class VoidOreTableHelper {
         }
     }
 
-    /**
-     * 按维度展开已启用的贫矿，供 EX 合并到自己的矿表。GT 的共用矿表只含普通矿，不能写入贫矿，
-     * 否则原版和其他模组的虚空矿机也会抽到。
-     */
+    /** 列出该维度的全部贫矿，由 EX 加进自己的矿表。不能写入 GT 的共用矿表，否则其他虚空采矿场也会产出贫矿。 */
     public static void forEachPoorOre(String dimension, SmallOreDropConsumer consumer) {
-        // 维度过滤同 GT 的 generateDropMaps：未收录的维度照常展开，不可虚空开采的维度跳过。
+        // 与 GT 的 generateDropMaps 相同：GT 不认识的维度照常列出，不允许虚空采矿的维度跳过。
         final ModDimensionDef dimensionDef = DimensionDef.getDefByName(dimension);
         if (dimensionDef != null && !dimensionDef.canBeVoidMined()) return;
         final List<StoneType> stones = DimensionHelper.getStoneTypes(dimension);

@@ -22,10 +22,10 @@ import org.junit.Test;
 
 import gregtech.api.enums.VoltageIndex;
 
-/** 用确定的矿序列验证 EX 每轮独立抽取、过滤和整批合并。 */
+/** 每轮产量的分配、过滤和合并。 */
 public class ExMinerDistributionTest {
 
-    /** 每抽使用唯一的 meta，按抽取序号还原交付量，过滤掉的位置保留零。 */
+    /** 每次抽到不同的元数据，返回每次分到的数量，被过滤的为 0。 */
     private static int[] distinctDraws(int amount, int rounds, int draws, Predicate<ItemStack> keep) {
         Item ore = new Item();
         int[] amounts = new int[rounds * draws];

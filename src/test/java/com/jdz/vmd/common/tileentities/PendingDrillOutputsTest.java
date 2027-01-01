@@ -13,9 +13,8 @@ import net.minecraftforge.fluids.FluidStack;
 import org.junit.Test;
 
 /**
- * 待排账目中不依赖流体注册表的契约。
- * 经 FluidStack 的生命周期（start、含有效流体的 complete、读回存档）无法在纯 JUnit 下运行：
- * FluidRegistry 的静态初始化依赖 LaunchClassLoader，这部分留给游戏内验证。
+ * 产物队列中不需要真实流体的部分。
+ * 流体注册表在 JUnit 里无法加载，用到 FluidStack 的部分只能在游戏里验证。
  */
 public class PendingDrillOutputsTest {
 
@@ -28,7 +27,7 @@ public class PendingDrillOutputsTest {
         assertNull(outputs.inFlight());
         assertFalse(outputs.hasInFlight());
         assertTrue(outputs.isEmpty());
-        // 原生周期由 GT 统计入队；没有在制产物时不得再交出一份产量，否则流体会被重复统计。
+        // 由 GT 统计的产物不能再统计一次。
         for (boolean protect : new boolean[] { true, false }) {
             assertNull(outputs.finish(protect));
         }
@@ -38,7 +37,7 @@ public class PendingDrillOutputsTest {
     @Test
     public void saveDropsAStaleInFlightKeySoReloadKeepsNativeOutputs() {
         PendingDrillOutputs outputs = new PendingDrillOutputs(IN_FLIGHT_KEY, PENDING_KEY);
-        // 模拟上一份存档残留的在制键；停机取消在制后，下一次写盘不得继续携带它。
+        // 模拟标签里残留着上一次的数据，停机后存档必须清掉。
         NBTTagCompound tag = new NBTTagCompound();
         tag.setTag(IN_FLIGHT_KEY, new NBTTagCompound());
         outputs.cancel();
@@ -57,7 +56,7 @@ public class PendingDrillOutputsTest {
     @Test
     public void legacyNativeOutputsWithoutFluidsLeaveTheAccountEmpty() {
         PendingDrillOutputs outputs = new PendingDrillOutputs(IN_FLIGHT_KEY, PENDING_KEY);
-        // GT 的原生输出数组允许 null 项与空数组，接管旧存档时不得因此生成待排产物或在制记录。
+        // GT 的输出数组可能为空，或含有 null。
         outputs.complete(new FluidStack[] { null }, true);
         outputs.complete(new FluidStack[0], false);
         assertTrue(outputs.isEmpty());

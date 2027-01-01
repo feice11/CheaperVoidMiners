@@ -13,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 import gregtech.api.interfaces.IOutputHatch;
 
-/** 分开记录在制和待排产物：停机仅取消在制，改电路和切换模式不会取消已保护的余量。 */
+/** 钻机的产物，分为正在生产和等待排出两部分。停机只取消前者，切换编程电路或销毁模式都不影响后者。 */
 final class PendingDrillOutputs {
 
     private final String inFlightKey;
@@ -27,7 +27,7 @@ final class PendingDrillOutputs {
         this.pendingKey = pendingKey;
     }
 
-    /** 仅在所有开工检查通过后登记整周期产量。 */
+    /** 全部检查通过后调用。 */
     void start(FluidStack fluid, long amount) {
         inFlight = new DrillFluidOutput(fluid, amount);
     }
@@ -40,13 +40,13 @@ final class PendingDrillOutputs {
         return inFlight != null;
     }
 
-    /** 只读查看在制产物，供流体显示回退与终端同步使用；无在制时为 null。 */
+    /** 正在生产的产物，没有时为 null。 */
     @Nullable
     DrillFluidOutput inFlight() {
         return inFlight;
     }
 
-    /** 仅在制转待排的瞬间交出一次完整产量供统计，重试和读回待排队列不会再次触发。 */
+    /** 完工时把产物转入等待排出的队列，并返回它供统计。每批只返回一次，不会重复统计。 */
     @Nullable
     DrillFluidOutput finish(boolean protect) {
         DrillFluidOutput completed = inFlight;
@@ -60,7 +60,7 @@ final class PendingDrillOutputs {
         return queue.isEmpty();
     }
 
-    /** 旧存档的多项输出按顺序交付，显示总量时不允许 long 回绕。 */
+    /** 超出 long 时取最大值。 */
     long remaining() {
         long total = 0;
         for (DrillFluidOutput output : queue) {
@@ -81,7 +81,7 @@ final class PendingDrillOutputs {
         queue.addLast(output);
     }
 
-    /** 每 tick 只给队首一次分片预算，防止完工钩子和机器重试各排一次。返回是否需要写盘。 */
+    /** 排出队列里的第一项，每 tick 最多一次。返回是否需要存档。 */
     boolean drain(long tick, List<IOutputHatch> hatches) {
         if (queue.isEmpty() || lastAttempt == tick) return false;
         lastAttempt = tick;

@@ -61,68 +61,63 @@ import gtneioreplugin.plugin.item.ItemDimensionDisplay;
 import gtneioreplugin.util.DimensionHelper;
 
 /**
- * EX 虚空采矿机按机型独立抽矿，逐抽应用 GUI 过滤，整批合并后通过 GT 的 addOutputPartial 交付。
- * 控制器槽内的 GTNEI 维度显示方块可覆写矿表（移植自 Void-Miner-Tweak-Mod），只作用于本类，不改 GT 矿机。
- * 矿表取自 {@link ExMinerTables}，含贫矿，与其他虚空矿机不共用。
+ * 虚空矿机 EX 的基类。每轮抽多次矿，逐次过滤，整批合并后输出。
+ * 控制器槽里的维度方块可以指定矿表（来自 Void-Miner-Tweak-Mod），只对 EX 生效。矿表见 {@link ExMinerTables}。
  */
 public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extends MTEVoidMinerBase<T>
     implements IVoidMinerOverride {
 
-    /** 报告无法读取的维度方块或损坏的过滤数据。 */
     private static final Logger LOG = LogManager.getLogger("CheaperVoidMiners");
 
-    /** 覆写写入存档的维度缩写，{@link ExMinerCycle} 迁移旧档时也读取它。 */
+    /** 维度缩写的存档键，{@link ExMinerCycle} 也会读取。 */
     private static final String LAST_OVERRIDE = "vmd$lastDimOverride";
 
-    /** 惰性气体供给速率 L/s，复刻父类私有常量（不可直接访问）。 */
+    /** 与父类的私有常量相同，单位 L/s，只用于提示。 */
     private static final int NOBLE_GAS_SUPPLY_RATE_PER_SECOND = 2;
 
-    /** 当前批次的计费和交付快照。 */
+    /** 正在进行的一批。 */
     private ExMinerCycle cycle = ExMinerCycle.IDLE;
 
-    /** 开工取得的分布与下一批预览分离；读档后只按已锁定的注册名重建。 */
+    /** 正在进行的一批所用的矿表，可能与界面上的 dropMap 不同。 */
     private DropMap cycleDropMap;
 
-    /** 缺表时暂停扣电和进度，节流重查，避免每 tick 重建或刷屏。 */
+    /** 读档后找不到矿表时，下次重试的世界时间。等待期间不耗电也不推进。 */
     private long nextTableRetry = -1;
 
-    /** 旧档的维度缩写需等世界和 GT 维度索引就绪后解析。 */
+    /** 旧存档里的维度缩写，要等世界加载后才能解析。 */
     private String legacyMarker = "";
 
-    /** 记录构建过滤索引时的矿表，从存档续跑时也能识别当前分布。 */
+    /** 建立 oreFilter 时的矿石列表，用来判断索引是否过期。 */
     private ItemId[] indexedOres;
 
-    /** 与索引一起提交的矿表注册名，不依赖机器所在世界是否存在 GT 维度定义。 */
+    /** 当前矿表的注册名。 */
     private String filterDimension;
 
-    /** 建表时生效的方块缩写；数据棒操作期间仅核对，不主动刷新或切换矿表。 */
+    /** 建立索引时槽里的维度缩写。与现在不同，说明方块刚换过。 */
     private String filterMarker;
 
-    /** GUI 和完工抽矿共用当前矿表的材料/大小矿索引。 */
+    /** 当前矿表的过滤索引，界面和完工时共用。 */
     private ExVoidMinerFilter oreFilter;
 
-    /** 每次维度覆写或实际矿表更换时递增，用于拒绝针对旧表的面板操作。 */
+    /** 矿表版本号，换表时加 1。面板拿着旧版本号的操作会被拒绝。 */
     private long oreFilterRevision;
 
-    /** 覆写失败时在 GUI 显示的警告（lang 键原文），非空时不开新批次。 */
+    /** 界面警告的 lang 键。不为空时不开始新的一批。 */
     private String overrideWarning = "";
 
-    /** 最后一次生效的维度缩写（如 "Ow"、"Ne"），随存档保存；"None" 表示无覆写。 */
+    /** 生效的维度缩写，随存档保存。“None” 表示没有覆写。 */
     private String lastDimOverride = "None";
 
-    /**
-     * 最后一次成功生效的 marker（null=从未成功或已确认移除覆写）。解析失败与槽位空窗期间保持原值，
-     * 保证 GUI 覆写文本与真实状态一致。
-     */
+    /** 生效的维度缩写，不存档，没有覆写时为 null。换方块期间和解析失败时保持原值。 */
     private String activeMarker;
 
-    /** 维度策略是否已完成首次解析，独立于读档后先完工而延迟建立的产出索引。 */
+    /** 是否已经确定过一次矿表。 */
     private boolean targetResolved;
 
-    /** 过滤动作被拒绝时自增，促使面板重推权威快照；会话态，不持久化。 */
+    /** 过滤操作被拒绝的次数，变化时面板会重新同步。 */
     private int filterSyncEpoch;
 
-    /** 空窗去抖与解析失败节流重试的状态机；会话态，重启后按存档与槽位内容重建。 */
+    /** 决定何时换表、何时重试。 */
     private ExOverrideRefreshPolicy refreshPolicy = new ExOverrideRefreshPolicy();
 
     public MTEVoidMinerEXBase(int aID, String aName, String aNameRegional, int multiplier) {
@@ -138,7 +133,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
 
     abstract public ItemList getItemList();
 
-    /** 结构定义按具体类仅构建一次并缓存（GT5u MTEDrillerBase 约定）；蓝图投影仪等外部调用方会高频读取。 */
+    /** 每种机型只建一次结构定义，投影仪等会频繁读取。 */
     private static final Map<Class<?>, IStructureDefinition<?>> STRUCTURE_DEFINITIONS = new ConcurrentHashMap<>();
 
     @Override
@@ -169,7 +164,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             .addElement('G', ofFrame(getMaterials()))
             .addElement(
                 'H',
-                // Energy.or(ExoticEnergy)：多安/无线/激光隧道仓统一收进 mExoticEnergyHatches（GT 多能量形态写法）。
+                // 多安、无线和激光能源仓都会进入 mExoticEnergyHatches。
                 buildHatchAdder(clazz).atLeast(InputHatch, OutputBus, InputBus, Maintenance, Energy.or(ExoticEnergy))
                     .hint(1)
                     .casingIndex(getControllerTextureIndex())
@@ -180,7 +175,6 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             .build();
     }
 
-    /** 工具提示文案走 vmd.ex.* lang 键双语；动态数值由 translateToLocalFormatted 注入。 */
     @Override
     protected MultiblockTooltipBuilder createTooltip() {
         final MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
@@ -241,7 +235,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return survivalBuildPiece("main", stackSize, 1, 6, 0, elementBudget, env, false, true);
     }
 
-    /** GT 基类只清普通能源仓，结构复检不能继续向上一次的异构仓取电。 */
+    /** 父类不清 mExoticEnergyHatches，拆掉的仓会继续被抽电。 */
     @Override
     public void clearHatches() {
         super.clearHatches();
@@ -256,12 +250,12 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         if (tier < getMinTier()) {
             errors.add(StructureErrors.energyHatchTierTooLow(getMinTier()));
         } else if (errors.isEmpty() && mMaxProgresstime > 0 && cycle.tier < 0) {
-            // 旧存档的 mEUt 可能是 1A 或 GTNL 的仓组总功率；以重建后的能源仓续算。
+            // 旧存档没有记录电压档，按现在的能源仓补上。
             setCycle(cycle.resolveTier(tier));
         }
     }
 
-    /** checkHasAnyEnergy：普通仓与异构仓任一非空即通过，仅摆异构仓不被父类 checkHasEnergyHatch 误判。 */
+    /** 只装多安或激光仓时，父类的检查会误报缺少能源仓。 */
     @Override
     protected void checkHatches(List<StructureError> errors) {
         checkHasAnyEnergy(errors);
@@ -269,33 +263,27 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         checkHasOutputBus(errors);
     }
 
-    /** 默认 drainEnergyInput 只抽普通仓，异构仓储能取不到；统一经 ExoticEnergyInputHelper 抽电。 */
+    /** 父类只从普通能源仓抽电。 */
     @Override
     public boolean drainEnergyInput(long aEU) {
         return ExoticEnergyInputHelper.drainEnergy(aEU, Iterables.concat(mEnergyHatches, mExoticEnergyHatches));
     }
 
-    /**
-     * GT 首 tick 只为所在维度建表，维度可采但没有矿表时会空指针。EX 自行建表，不进入父类，
-     * 也就不受 GTNL 和独立版 vmtweak 在同一入口换表的影响。
-     */
+    /** 不调用父类：GT 遇到能采矿但没有矿表的维度会空指针，GTNL 和 vmtweak 也会在那里换表。 */
     @Override
     public void onFirstTick(IGregTechTileEntity tile) {
         vmd$refreshExFilter();
         if (tile.isServerSide() && mMaxProgresstime > 0) restoreCycleTable();
     }
 
-    /** 在途也按世界时间推进下一批目标的去抖和重试，不依赖 GUI 或新的配方事件。 */
+    /** 生产途中也要处理换方块和重试。 */
     @Override
     public void onPostTick(IGregTechTileEntity tile, long tick) {
         vmd$refreshExFilter();
         super.onPostTick(tile, tick);
     }
 
-    /**
-     * 首次使用或槽位变化时更新矿表。换表决策（空窗去抖、失败节流、稳态幂等）全部交给
-     * {@link ExOverrideRefreshPolicy}，此处只读取 marker 并执行 RESOLVE 动作。
-     */
+    /** 维度方块变化时更新矿表。是否换表由 {@link ExOverrideRefreshPolicy} 决定。 */
     @Override
     public void vmd$refreshExFilter() {
         if (!getBaseMetaTileEntity().isServerSide()) return;
@@ -305,7 +293,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         if (refreshPolicy.onRefresh(!targetResolved, activeMarker, marker, nowTick) == Action.RESOLVE) {
             resolveDropMap(marker, nowTick);
         }
-        // 换回原表也属于恢复。GT 的空闲检查由事件驱动，只请求复查，不改变玩家的工作开关。
+        // 矿表恢复后要主动请求一次检查，GT 不会轮询空闲的机器。不改变玩家的开关状态。
         overrideWarning = refreshPolicy.blocksStart(marker) ? "vmd.gui.override.error" : "";
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
         final boolean ready = overrideWarning.isEmpty() && mining.isVmdMiningAllowed()
@@ -315,7 +303,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         }
     }
 
-    /** 解析 EX 实际产出的矿表，面板和数据棒共享同一份索引和维度标识。 */
+    /** 按维度缩写取得矿表。失败时安排重试。 */
     private void resolveDropMap(String marker, long nowTick) {
         final String target = marker == null ? null : DimensionHelper.ABBR_TO_INTERNAL.get(marker);
         if (target != null && tryApplyDropMap(target)) {
@@ -336,7 +324,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
                 target == null ? "unknown abbreviation" : "empty or weightless distribution",
                 ExOverrideRefreshPolicy.RETRY_INTERVAL_TICKS);
         }
-        // 已有旧表则连同勾选和版本一起保留；首次失败仅为 GUI 建立实际维度表或空表。
+        // 已经有矿表就继续显示旧表。第一次就失败时，用所在维度的矿表供界面显示。
         if (marker != null && targetResolved) return;
         final ModDimensionDef local = DimensionDef.getDefForWorld(getBaseMetaTileEntity().getWorld());
         final String actual = local != null && local.canBeVoidMined() ? local.getDimensionName() : null;
@@ -415,7 +403,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return "None".equals(lastDimOverride) ? "" : lastDimOverride;
     }
 
-    /** 区分无维度方块和无法解析的方块，供覆写策略和数据棒共用。 */
+    /** @return 维度缩写；没有方块时为 null；有方块但读不出时为空串 */
     public String readExMarker() {
         ItemStack slot = getControllerSlot();
         if (slot == null || !(slot.getItem() instanceof ItemDimensionDisplay)) return null;
@@ -428,7 +416,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         }
     }
 
-    /** 拒绝首次建表前、失败回显、槽位切换空窗及外部替换过的旧表。 */
+    /** 矿表是否可用，而且与槽里的方块一致。换方块期间不能复制或粘贴数据棒。 */
     private boolean hasCurrentFilterTarget() {
         return filterDimension != null && dropMap != null
             && indexedOres == dropMap.getOres()
@@ -437,7 +425,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             && Objects.equals(filterMarker, readExMarker());
     }
 
-    /** GT 左键会无条件覆盖数据棒，即使复制返回 null；EX 仅在成功后写入。 */
+    /** 复制失败时 GT 仍会清空数据棒，所以 EX 自己处理，成功后才写入。 */
     @Override
     public void onLeftclick(IGregTechTileEntity tile, EntityPlayer player) {
         if (!tile.isServerSide()) {
@@ -456,7 +444,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         player.addChatMessage(new ChatComponentTranslation("GT5U.gui.text.data_stick.saved"));
     }
 
-    /** 不进入 GTNL 的重建与清槽钩子，也不读取 GT 可能为空的实际世界定义。勾选含贫矿时写成普通矿机不接受的类型。 */
+    /** 不调用父类：GTNL 会在那里重建矿表并清空勾选。 */
     @Override
     public NBTTagCompound getCopiedData(EntityPlayer player) {
         if (!hasCurrentFilterTarget()) return null;
@@ -468,7 +456,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             oreFilter.selectsExclusive(selected));
     }
 
-    /** 只认可生效矿表及其对应的旧 GT 标识。完成解码和有效勾选校验后一次提交。 */
+    /** 全部校验通过后才替换勾选。 */
     @Override
     public boolean pasteCopiedData(EntityPlayer player, NBTTagCompound tag) {
         if (!hasCurrentFilterTarget()) return false;
@@ -497,7 +485,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return new ExVoidMinerGui(this);
     }
 
-    /** 为面板的新版本建立当前矿表的索引。 */
+    /** 为当前矿表建立新的过滤索引，版本号加 1。 */
     public void indexOreFilter(String dimensionName, String marker) {
         filterDimension = dimensionName;
         filterMarker = marker;
@@ -505,14 +493,13 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         oreFilter = new ExVoidMinerFilter(++oreFilterRevision, indexedOres, ExMinerTables.sharedOres(dimensionName));
     }
 
-    /** 读取当前矿表的索引，也涵盖读档后首次完工的情况。 */
     public ExVoidMinerFilter getOreFilter() {
         final ItemId[] ores = dropMap == null ? null : dropMap.getOres();
         if (oreFilter == null || indexedOres != ores) indexOreFilter(null, null);
         return oreFilter;
     }
 
-    /** 旧档显式无覆写时锁定所在世界，不能误用读档时刚放入的维度方块。 */
+    /** 旧存档明确记录没有覆写时，用所在维度，不看现在槽里的方块。 */
     private String legacyTableName() {
         if (legacyMarker.isEmpty()) return filterDimension;
         if ("None".equals(legacyMarker)) {
@@ -526,7 +513,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return DimensionHelper.ABBR_TO_INTERNAL.get(DimensionHelper.ALL_DISPLAYED_NAMES.get(index));
     }
 
-    /** 找不到已付费的表时保留批次，绝不改抽当前槽位的矿。 */
+    /** 找回这一批的矿表。找不到时保留进度，绝不改用别的矿表。 */
     private boolean restoreCycleTable() {
         if (cycleDropMap != null) return true;
         long now = getBaseMetaTileEntity().getWorld()
@@ -549,7 +536,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return true;
     }
 
-    /** GT nextOre 读取实例字段，抽矿时临时绑定在途分布，完成后还原下一批的预览。 */
+    /** GT 的 nextOre 从 dropMap 抽矿，所以抽矿时临时换成这一批的矿表。 */
     @Override
     protected void outputAfterRecipe() {
         if (!getBaseMetaTileEntity().isServerSide()) return;
@@ -574,12 +561,12 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         updateSlots();
     }
 
-    /** GT 只在 mOutputItems 非 null 时写标签且不清旧标签；EX 交付走 addOutputPartial，恒清空防旧档幽灵产物行。 */
+    /** EX 不用 mOutputItems，读档时清空，避免界面显示旧存档留下的产物。 */
     @Override
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
         lastDimOverride = tag.getString(LAST_OVERRIDE);
-        // 用户此前安装过独立版 vmtweak：新键缺失时回退读旧键，存档平滑迁移。
+        // 兼容独立版 vmtweak 的存档。
         if (lastDimOverride.isEmpty()) lastDimOverride = tag.getString("vmtweak$lastDimOverride");
         if (lastDimOverride.isEmpty()) lastDimOverride = "None";
         activeMarker = null;
@@ -595,7 +582,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         setCycle(loaded);
     }
 
-    /** 最后写入本周期的真实功率，覆盖 GTNL 在父类保存阶段写回的仓组功率。 */
+    /** GTNL 会在父类保存时把 mEUt 改成能源仓的总功率，这里写回实际耗电。 */
     @Override
     public void saveNBTData(NBTTagCompound tag) {
         super.saveNBTData(tag);
@@ -604,7 +591,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         (mMaxProgresstime > 0 ? cycle : ExMinerCycle.IDLE).save(tag);
     }
 
-    /** 不进入父类，EX 由自己的矿表策略独占刷新，不受其他模组在开工入口换表的影响。 */
+    /** 不调用父类，避免其他模组在那里换表。 */
     @Override
     public CheckRecipeResult checkProcessing() {
         setCycle(ExMinerCycle.IDLE);
@@ -623,13 +610,13 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
     }
 
     /**
-     * 不进入 GTNL 的 checkProcessing HEAD：其换表会通过 selected.setSize 清空跨维度勾选。
-     * 调用 GT 的原周期和耗气入口，保留 GTNL 超频、128 tick 批量和 20 L 扣气注入。
+     * 不走 GTNL 的开工入口，它换表时会清空其他维度的勾选。
+     * 周期和耗气仍调用 GT 的方法，GTNL 的加速和每次 20 L 的耗气因此有效。
      */
     private CheckRecipeResult startWithExFilter(VoidMinerOutputAccessor mining) {
         vmd$refreshExFilter();
         if (!overrideWarning.isEmpty() || !mining.isVmdMiningAllowed() || mining.getVmdTotalWeight() <= 0) {
-            // 拒绝开新批次即可；stopMachine 会关闭玩家的工作开关，阻断恢复事件。
+            // 这里不能用 stopMachine，它会关掉玩家的开关，矿表恢复后就不会自动继续。
             mMaxProgresstime = 0;
             mProgresstime = 0;
             return SimpleCheckRecipeResult.ofFailurePersistOnShutdown(
@@ -651,7 +638,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
             nextTableRetry = -1;
             legacyMarker = "";
         }
-        // GT 的 WAILA 通过 int mEUt 的负号选择耗电分支，再调用 getActualEnergyUsage 读取完整 long。
+        // WAILA 靠 mEUt 的负号判断是耗电，完整数值从 getActualEnergyUsage 读取。
         mEUt = -(int) Math.min(cycleBaseEuPerTick(), Integer.MAX_VALUE);
     }
 
@@ -660,7 +647,6 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return ExMinerPower.baseEuPerTick(cycle.tier);
     }
 
-    /** 扫描仪、WAILA 和运行扣电共用同一 long 值。 */
     @Override
     public long getActualEnergyUsage() {
         return ExMinerPower.actualEuPerTick(cycleBaseEuPerTick(), mEfficiency);
@@ -671,7 +657,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         return -cycleBaseEuPerTick();
     }
 
-    /** EX 自行向普通与异构仓扣一次电，兼容改用私有功率字段的 GTNL 虚空矿机。 */
+    /** 自己扣电，不受 GTNL 影响。普通和多安能源仓都算。 */
     @Override
     public boolean onRunningTick(ItemStack stack) {
         if (mMaxProgresstime <= 0) return true;
@@ -687,12 +673,12 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         setCycle(ExMinerCycle.IDLE);
     }
 
-    /** 有效电压档：普通仓与异构仓统一折算，无有效仓 -1（GT 超频语义，见 {@link EnergyHatchTiers}）。 */
+    /** 没有可用的能源仓时为 -1，见 {@link EnergyHatchTiers}。 */
     private int getMaxEnergyHatchTier() {
         return EnergyHatchTiers.exMinerTier(mEnergyHatches, mExoticEnergyHatches);
     }
 
-    /** 复刻 GT5u 5.09.51.x 的气体提示行构建（5.09.54.x 已移除该方法）。 */
+    /** GT5u 5.09.54 删除了这个方法，这里保留一份。 */
     private String createGasString(EnumChatFormatting color, String gas, int boost) {
         return String.format(
             "%s%s%s : %s%dx%s",
