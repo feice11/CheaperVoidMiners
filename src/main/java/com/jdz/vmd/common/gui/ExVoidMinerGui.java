@@ -1,5 +1,7 @@
 package com.jdz.vmd.common.gui;
 
+import static com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil.formatNumber;
+
 import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
@@ -8,6 +10,7 @@ import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Color;
+import com.cleanroommc.modularui.value.sync.LongSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
@@ -25,7 +28,7 @@ public final class ExVoidMinerGui extends MTEMultiBlockBaseGui<MTEVoidMinerEXBas
         super(miner);
     }
 
-    /** 在终端末尾显示目标维度。服务端只同步原始值，由客户端翻译。 */
+    /** 在终端末尾显示目标维度和等待排出的矿石。服务端只同步原始值，由客户端翻译。 */
     @Override
     protected ListWidget<IWidget, ?> createTerminalTextWidget(PanelSyncManager syncManager, ModularPanel parent) {
         ListWidget<IWidget, ?> list = super.createTerminalTextWidget(syncManager, parent);
@@ -39,6 +42,17 @@ public final class ExVoidMinerGui extends MTEMultiBlockBaseGui<MTEVoidMinerEXBas
                     String raw = override.getValue();
                     return raw != null && !raw.isEmpty();
                 })
+                .marginBottom(2)
+                .widthRel(1));
+        LongSyncValue pending = new LongSyncValue(multiblock::getPendingOreAmount);
+        syncManager.syncValue("vmdPendingOres", pending);
+        list.child(
+            IKey.dynamic(
+                () -> StatCollector
+                    .translateToLocalFormatted("vmd.gui.pending_ores", formatNumber(pending.getLongValue())))
+                .color(Color.WHITE.main)
+                .asWidget()
+                .setEnabledIf(widget -> pending.getLongValue() > 0)
                 .marginBottom(2)
                 .widthRel(1));
         return list;

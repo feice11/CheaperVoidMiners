@@ -1,5 +1,6 @@
 package com.jdz.vmd.common.tileentities;
 
+import static com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil.formatNumber;
 import static com.gtnewhorizon.structurelib.structure.StructureUtility.ofBlock;
 import static com.gtnewhorizon.structurelib.structure.StructureUtility.transpose;
 import static gregtech.api.enums.GTValues.VN;
@@ -53,6 +54,7 @@ import gregtech.api.structure.error.StructureErrors;
 import gregtech.api.util.ExoticEnergyInputHelper;
 import gregtech.api.util.GTOreDictUnificator;
 import gregtech.api.util.GTUtility.ItemId;
+import gregtech.api.util.ItemEjectionHelper;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
@@ -80,6 +82,9 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
 
     /** 正在进行的一批所用的矿表，可能与界面上的 dropMap 不同。 */
     private DropMap cycleDropMap;
+
+    /** 已经采出、还没放进输出总线的矿石。 */
+    private final ExOreBacklog backlog = new ExOreBacklog();
 
     /** 读档后找不到矿表时，下次重试的世界时间。等待期间不耗电也不推进。 */
     private long nextTableRetry = -1;
@@ -553,12 +558,55 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
                 ExMinerYield.drawsPerRound(TIER_MULTIPLIER),
                 mining::invokeVmdNextOre,
                 ore -> filter.keepsOutput(selections, blacklist, ore),
-                super::addOutputPartial);
+                backlog::add);
         } finally {
             dropMap = preview;
         }
         recipesDone += cycle.additionalRecipes();
+        markDirty();
+        drainBacklog(getBaseMetaTileEntity().getTimer());
         updateSlots();
+    }
+
+    /** 关机后也要继续排出。 */
+    @Override
+    protected void runMachine(IGregTechTileEntity tile, long tick) {
+        super.runMachine(tile, tick);
+        if (backlog.isDue(tick) && drainBacklog(tick) && mMaxProgresstime <= 0) scheduleRecipeCheckImmediate();
+    }
+
+    /** 把积压的矿石放进输出总线。返回是否放进了至少一个。 */
+    private boolean drainBacklog(long tick) {
+        if (backlog.isEmpty()) return false;
+        // 第二个参数必须为 true，否则 GT 会把装不下的量也算作已接收。
+        final ItemEjectionHelper buses = new ItemEjectionHelper(getOutputBusses(), true);
+        final boolean moved = backlog.drain(tick, buses::ejectStack);
+        if (moved) {
+            buses.commit();
+            markDirty();
+        }
+        return moved;
+    }
+
+    /** 等待排出的矿石数量，供界面显示。 */
+    public long getPendingOreAmount() {
+        return backlog.total();
+    }
+
+    /** 拆下控制器时，没排出的矿石跟着物品走，放回去后继续排出。 */
+    @Override
+    public void setItemNBT(NBTTagCompound tag) {
+        super.setItemNBT(tag);
+        backlog.save(tag);
+    }
+
+    @Override
+    public void addAdditionalTooltipInformation(ItemStack stack, List<String> tooltip) {
+        super.addAdditionalTooltipInformation(stack, tooltip);
+        final long pending = ExOreBacklog.savedTotal(stack.getTagCompound());
+        if (pending > 0) {
+            tooltip.add(StatCollector.translateToLocalFormatted("vmd.ex.item.pending_ores", formatNumber(pending)));
+        }
     }
 
     /** EX 不用 mOutputItems，读档时清空，避免界面显示旧存档留下的产物。 */
@@ -580,6 +628,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         ExMinerCycle loaded = ExMinerCycle.load(tag, mMaxProgresstime, getMinTier(), TIER_MULTIPLIER);
         legacyMarker = loaded.rolls > 0 && loaded.dimension == null ? ExMinerCycle.legacyMarker(tag) : "";
         setCycle(loaded);
+        backlog.load(tag);
     }
 
     /** GTNL 会在父类保存时把 mEUt 改成能源仓的总功率，这里写回实际耗电。 */
@@ -589,6 +638,7 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         tag.setString(LAST_OVERRIDE, lastDimOverride);
         tag.setLong("mEUt", -cycleBaseEuPerTick());
         (mMaxProgresstime > 0 ? cycle : ExMinerCycle.IDLE).save(tag);
+        backlog.save(tag);
     }
 
     /** 不调用父类，避免其他模组在那里换表。 */
@@ -599,8 +649,13 @@ public abstract class MTEVoidMinerEXBase<T extends MTEVoidMinerEXBase<T>> extend
         if (tier < getMinTier()) {
             return CheckRecipeResultRegistry.insufficientPower(ExMinerPower.requiredEuPerTick(getMinTier()));
         }
-        final boolean batch = isBatchModeEnabled();
         final VoidMinerOutputAccessor mining = (VoidMinerOutputAccessor) this;
+        // 必须在扣气之前检查。倍率沿用上一批的，读档后按没有气体计算。
+        final int multiplier = Math.max(TIER_MULTIPLIER, mining.getVmdOutputMultiplier());
+        if (backlog.total() > ExMinerYield.backlogLimit(ExMinerYield.amount(multiplier, getMinTier(), tier))) {
+            return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
+        }
+        final boolean batch = isBatchModeEnabled();
         final CheckRecipeResult result = startWithExFilter(mining);
         if (result.wasSuccessful()) {
             cycleDropMap = dropMap;

@@ -41,6 +41,11 @@ final class ExMinerYield {
         return (int) Math.min(Integer.MAX_VALUE, value);
     }
 
+    /** 积压超过 16 轮的产量时不开始新的一批，所以积压不会一直增加。 */
+    static long backlogLimit(int amountPerRound) {
+        return (long) amountPerRound * ExMinerCycle.BATCH_ROLLS;
+    }
+
     /** 每轮产量平分给各次抽矿，余数逐个分给前几次。被过滤的份额直接丢弃。 */
     static void distribute(int amountPerRound, int rounds, int drawsPerRound, Supplier<ItemStack> nextOre,
         Predicate<ItemStack> keep, Consumer<ItemStack> output) {
