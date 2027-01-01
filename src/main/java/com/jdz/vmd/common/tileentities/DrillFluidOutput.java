@@ -13,7 +13,9 @@ import net.minecraftforge.fluids.FluidStack;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import appeng.api.storage.data.IAEFluidStack;
 import appeng.items.storage.ItemVoidStorageCell;
+import appeng.util.item.AEFluidStack;
 import gregtech.api.enums.OutputHatchType;
 import gregtech.api.interfaces.IOutputHatch;
 import gregtech.api.util.FluidEjectionHelper;
@@ -45,7 +47,7 @@ final class DrillFluidOutput {
 
     /** 开工只要求能装下 1 mB，整批可能比输出仓还大。 */
     static boolean hasSpace(FluidStack fluid, List<IOutputHatch> hatches) {
-        return deliver(new FluidStack(fluid, 1), hatches, DrillMEDelivery.PROBE) == 1;
+        return deliver(fluid, 1, hatches, DrillMEDelivery.PROBE) == 1;
     }
 
     static boolean hasSpace(Fluid fluid, List<IOutputHatch> hatches) {
@@ -61,7 +63,7 @@ final class DrillFluidOutput {
         final List<IOutputHatch> ordered = hatches.size() > 1 ? new ArrayList<>(hatches) : hatches;
         if (ordered.size() > 1) ordered.sort(Comparator.comparing(IOutputHatch::getHatchType));
         final DrillMEDelivery mode = delivery.isProtected() ? DrillMEDelivery.PROTECTED : DrillMEDelivery.UNPROTECTED;
-        return delivery.drain(amount -> deliver(new FluidStack(fluid, amount), ordered, mode));
+        return delivery.drain(amount -> deliver(fluid, amount, ordered, mode));
     }
 
     /** 无人机中心统计用的流体键。 */
@@ -88,8 +90,9 @@ final class DrillFluidOutput {
         return new DrillFluidOutput(fluid, DrillDelivery.load(tag));
     }
 
-    private static int deliver(FluidStack stack, List<IOutputHatch> hatches, DrillMEDelivery mode) {
-        final int initial = stack.amount;
+    /** 每个输出仓只试一次。fluid 的数量不使用。 */
+    private static long deliver(FluidStack fluid, long amount, List<IOutputHatch> hatches, DrillMEDelivery mode) {
+        long remaining = amount;
         for (IOutputHatch hatch : hatches) {
             // 销毁仓不算可用空间。允许销毁的部分由 DrillDelivery 处理。
             if (hatch.getHatchType() == OutputHatchType.Void) continue;
@@ -98,22 +101,35 @@ final class DrillFluidOutput {
                 final ItemStack cell = meHatch.getCellStack();
                 if (cell != null && cell.getItem() instanceof ItemVoidStorageCell) continue;
                 if (mode != DrillMEDelivery.UNPROTECTED && provider.canVoidOverflow()) continue;
-                stack.amount -= mode.deliver(
-                    stack.amount,
+                remaining -= mode.deliver(
+                    remaining,
                     provider.getPhysicalSpace(),
                     meHatch.getCheckMode(),
                     cell != null,
-                    (offered, recipeCheck, commit) -> eject(hatch, stack, offered, recipeCheck, commit));
+                    (offered, recipeCheck, commit) -> ejectToME(meHatch, fluid, offered, recipeCheck, commit));
             } else {
-                boolean probe = mode == DrillMEDelivery.PROBE;
-                stack.amount -= eject(hatch, stack, stack.amount, probe, !probe);
+                final boolean probe = mode == DrillMEDelivery.PROBE;
+                remaining -= eject(hatch, fluid, remaining, probe, !probe);
             }
-            if (stack.amount == 0) break;
+            if (remaining == 0) break;
         }
-        return initial - stack.amount;
+        return amount - remaining;
     }
 
-    private static int eject(IOutputHatch hatch, FluidStack stack, int offered, boolean recipeCheck, boolean commit) {
+    private static long ejectToME(MTEHatchOutputME hatch, FluidStack fluid, long offered, boolean recipeCheck,
+        boolean commit) {
+        if (!commit || recipeCheck && hatch.shouldCheckCell()) {
+            return eject(hatch, fluid, offered, recipeCheck, commit);
+        }
+        // FluidStack 有 int 上限，只有直接写入缓存才能一次交出整批。规则与 GT 的事务相同。
+        final IAEFluidStack stack = AEFluidStack.create(new FluidStack(fluid, 1))
+            .setStackSize(offered);
+        return hatch.getProvider()
+            .storePartial(stack, false) ? offered : 0;
+    }
+
+    /** 走 GT 的事务，一次最多 int 上限。 */
+    private static int eject(IOutputHatch hatch, FluidStack fluid, long offered, boolean recipeCheck, boolean commit) {
         // 第二个参数必须为 true，否则 GT 会把装不下的量也算作已接收，后面的仓就分不到了。
         final var transfer = new FluidEjectionHelper(Collections.singletonList(hatch), true, recipeCheck);
         // 开启 Check + Cache 时，GT 会先写出旧缓存。网络离线时写不完，
@@ -123,7 +139,7 @@ final class DrillFluidOutput {
             && meHatch.getProvider()
                 .getCachedAmount() > 0)
             return 0;
-        final int accepted = transfer.ejectStack(new FluidStack(stack, offered));
+        final int accepted = transfer.ejectStack(new FluidStack(fluid, (int) Math.min(offered, Integer.MAX_VALUE)));
         if (commit && accepted > 0) transfer.commit();
         return accepted;
     }

@@ -1,20 +1,23 @@
 package com.jdz.vmd.common.tileentities;
 
-/** 向 ME 输出仓输出的三种方式。一 tick 会输出多份，不能让 GT 当成同一笔，否则会超量接收。 */
+/** 向 ME 输出仓输出的三种方式。 */
 enum DrillMEDelivery {
 
     /** 开工检查，只试 1 mB，不真正输出。 */
     PROBE,
-    /** 保留装不下的部分：按 GT 的配方规则检查，只输出能装下的量。 */
+    /** 保留装不下的部分：按 GT 的配方规则检查。 */
     PROTECTED,
     /** 销毁装不下的部分：按 GT 的普通规则输出。 */
     UNPROTECTED;
 
-    /** 每份都重新读取剩余空间，满了就不再输出。GT 允许同一 tick 继续往满的缓存里加。 */
-    int deliver(int amount, long space, boolean checkMode, boolean hasCell, Transaction transaction) {
+    /**
+     * 与 GT 相同：没装元件也没开 Check Mode 的仓，只要还有空间就一次收下全部，其余的仓只收剩余空间。
+     * 不能拆成几份交给前者，第一份就会用完空间，后面的会被拒收。
+     */
+    long deliver(long amount, long space, boolean checkMode, boolean hasCell, Transaction transaction) {
+        // GT 允许同一 tick 继续往满的缓存里加，这里不允许。
         if (space <= 0) return 0;
-        boolean wholeSlice = this == UNPROTECTED && !checkMode && !hasCell;
-        int offered = wholeSlice ? amount : (int) Math.min(amount, space);
+        final long offered = checkMode || hasCell ? Math.min(amount, space) : amount;
         return transaction.eject(offered, this != UNPROTECTED, this != PROBE);
     }
 
@@ -22,6 +25,6 @@ enum DrillMEDelivery {
     interface Transaction {
 
         /** @return 实际接收的量。commit 为 false 时只检查。 */
-        int eject(int offered, boolean recipeCheck, boolean commit);
+        long eject(long offered, boolean recipeCheck, boolean commit);
     }
 }

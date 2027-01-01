@@ -19,7 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.IntUnaryOperator;
+import java.util.function.LongUnaryOperator;
 
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -163,6 +163,11 @@ public class DrillProductionTest {
         assertEquals(190_734_863_281L, DrillProduction.fluidAmount(4, MAX, 0));
     }
 
+    /** 每次最多收 int 上限，与 GT 的普通输出仓相同。 */
+    private static long slice(long offered) {
+        return Math.min(offered, Integer.MAX_VALUE);
+    }
+
     @Test
     public void multiSliceCycleTransfersOnceAndOnlyTheProtectedRemainderSurvivesReload() {
         long amount = DrillProduction.fluidAmount(4, MAX, 4);
@@ -171,9 +176,8 @@ public class DrillProductionTest {
         pending.finish(true);
         AtomicInteger slices = new AtomicInteger();
         assertTrue(pending.drain(offered -> {
-            assertEquals(Integer.MAX_VALUE, offered);
             // 第一份全部收下，之后装满。
-            return slices.incrementAndGet() == 1 ? offered : 0;
+            return slices.incrementAndGet() == 1 ? slice(offered) : 0;
         }));
         assertEquals(2, slices.get());
         long remainder = amount - Integer.MAX_VALUE;
@@ -188,15 +192,15 @@ public class DrillProductionTest {
         assertEquals(remainder, loaded.remaining());
         // 第一份已经输出，还剩 1420 份整的和 1 份零头。
         AtomicLong received = new AtomicLong();
-        AtomicInteger lastOffered = new AtomicInteger();
+        AtomicLong lastOffered = new AtomicLong();
         slices.set(0);
         int drains = 0;
         while (loaded.remaining() > 0) {
             assertTrue(loaded.drain(offered -> {
                 slices.incrementAndGet();
                 lastOffered.set(offered);
-                received.addAndGet(offered);
-                return offered;
+                received.addAndGet(slice(offered));
+                return slice(offered);
             }));
             drains++;
         }
@@ -215,16 +219,16 @@ public class DrillProductionTest {
             output.finish(protect);
             AtomicLong received = new AtomicLong();
             AtomicInteger slices = new AtomicInteger();
-            IntUnaryOperator acceptAll = offered -> {
+            LongUnaryOperator acceptAll = offered -> {
                 slices.incrementAndGet();
-                received.addAndGet(offered);
-                return offered;
+                received.addAndGet(slice(offered));
+                return slice(offered);
             };
             // 每次最多输出 64 份。没轮到的部分不算装不下，不能销毁。
-            int budgetDrains = MULTI_SLICE_COUNT / DrillDelivery.SLICES_PER_TICK;
+            int budgetDrains = MULTI_SLICE_COUNT / DrillDelivery.PASSES_PER_TICK;
             for (int drain = 1; drain <= budgetDrains; drain++) {
                 assertTrue(output.drain(acceptAll));
-                assertEquals(DrillDelivery.SLICES_PER_TICK * drain, slices.get());
+                assertEquals(DrillDelivery.PASSES_PER_TICK * drain, slices.get());
                 assertEquals(MULTI_SLICE_CYCLE_MB - received.get(), output.remaining());
             }
             // 最后一次输出剩下的 14 份。
